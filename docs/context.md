@@ -217,7 +217,8 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - Labelled sentences were first filtered to those holding a word from the Gorodnichenko et al. dictionary (inflation, employment, unemployment, growth, interest rate, price, demand and others). "Inflation" and "employment" are in that list; "uncertainty", "recession" and "tightening" are not, so clauses for those keywords may sit further from what the model was trained on. Report eval results by keyword as well as by era.
 - Reported score is **weighted** F1, averaged over three seeds, not macro-F1. RoBERTa-large: 0.7128 on split minutes sentences, 0.7113 on all split data, 0.7114 on a time-based test (train 1996 to 2019, test 2020 to 2022).
 - Sentence splitting: at "but", "however", "even though", "although", "while" and ";", kept only when each part holds a dictionary word. Close to our clause mode but not identical (we also split at "though" and do not require a dictionary word on each side).
-- Document measure: (hawkish - dovish) / total counts only the **filtered** sentences, not every sentence. Our `document_index` divides by all sentences, so neutral boilerplate pulls it toward zero. Decided 2026-11-20 to follow the paper (plan section 4, decisions); the code change is not made yet.
+- Document measure: (hawkish - dovish) / total counts only the **filtered** sentences, not every sentence. Our `document_index` first divided by all sentences, so neutral boilerplate pulled it toward zero. Decided 2026-11-20 to follow the paper (plan section 4, decisions), and done the same day: `stance.PAPER_FILTER_TERMS` holds panels A1 and B1, and only sentences passing `in_paper_filter` are classified and counted (`doc_stance_sentences`; `doc_stance_all_sentences` keeps the total).
+- Filter matching copies the authors' code (`code_model/rule_based.py` in their GitHub repo): a plain substring test on lowercased text, `any(word in s.lower() for word in A1)`. So "prices", "inflationary" and "unemployment" match, but "federal funds rate" does not match "fund rate". Kept as written to reproduce the paper's measure. On our corpus the filter keeps 27,748 of 61,612 sentences (45 percent; 43 to 48 percent in every decade). 1,792 sentences mention the funds rate and no other filter term, and are left out.
 - Annotation guide (Table 10) is summarized on the labelling page.
 
 ### Stance eval set (2026-11-20)
@@ -232,6 +233,7 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - Revision pinned, weights cached, smoke test passes on GPU.
 - User chose the eval set before any corpus run (option 1). Built and drawn; labelling is next.
 - The user asked that every test run show per-test results, with new tests shown failing before the fix. The new JS newline test exists because a manual check found a raw line break in the page script that the other tests missed.
+- Document index switched to the paper's filtered sentences, with the authors' substring matching (above). Not blocked on labels; the model has still not scored any corpus text.
 
 ### 2026-11-12
 

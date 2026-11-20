@@ -12,7 +12,9 @@ Measures
   stance_score = p_hawkish - p_dovish, from -1 (dovish) to +1 (hawkish).
 - Per meeting and keyword: mean stance_score over the keyword's hits, NaN without hits.
 - Per meeting document: the paper's index, (hawkish sentences - dovish sentences) /
-  all sentences, using each sentence's most likely label. Keyword-free.
+  filtered sentences, using each sentence's most likely label. Only sentences holding a
+  term from the paper's dictionary filter (PAPER_FILTER_TERMS) are classified and
+  counted, so neutral boilerplate does not pull the index toward zero. Keyword-free.
 
 The model sits behind a plain function, texts -> [{"dovish": p, "hawkish": p,
 "neutral": p}, ...], so tests use a fake classifier and need neither torch nor the
@@ -30,6 +32,14 @@ from fedspeak.sentiment import sentence_spans
 
 LABELS = ("dovish", "hawkish", "neutral")   # model output order: LABEL_0, LABEL_1, LABEL_2
 HIT_COLUMNS = ["stance_label", "p_hawkish", "p_dovish", "p_neutral", "stance_score"]
+# Sentence filter for the document index: Table 1, panels A1 and B1 of the paper (the
+# Gorodnichenko et al. dictionary), as listed in the authors' code_model/rule_based.py.
+PAPER_FILTER_TERMS = (
+    "inflation expectation", "interest rate", "bank rate", "fund rate", "price", "economic activity",
+    "inflation", "employment",
+    "unemployment", "growth", "exchange rate", "productivity", "deficit", "demand", "job market",
+    "monetary policy",
+)
 INSTALL_HINT = ("Stance model is on (STANCE_MODEL) but torch and transformers are not installed. "
                 "Run `uv sync --extra stance` and start runs with `uv run --extra stance fedspeak`. "
                 "Skipping stance.")
@@ -154,17 +164,28 @@ def keyword_stance(records, keywords):
     return out
 
 
+def in_paper_filter(sentence):
+    """True if the sentence holds a PAPER_FILTER_TERMS term, matched as the authors do:
+    a plain substring test on lowercased text. So "prices" and "unemployment" match,
+    but "federal funds rate" does not match "fund rate"."""
+    s = sentence.lower()
+    return any(term in s for term in PAPER_FILTER_TERMS)
+
+
 def document_index(text, scorer):
-    """The paper's per-document index over every sentence: (hawkish - dovish) / all."""
+    """The paper's per-document index: (hawkish - dovish) / filtered sentences, where
+    only sentences passing in_paper_filter are classified and counted."""
     words = text.split()
     sentences = [" ".join(words[a:b]) for a, b in sentence_spans(words)]
-    labels = [r["stance_label"] for r in scorer.score(sentences)]
+    kept = [s for s in sentences if in_paper_filter(s)]
+    labels = [r["stance_label"] for r in scorer.score(kept)]
     hawkish, dovish = labels.count("hawkish"), labels.count("dovish")
     return {
         "doc_stance_index": (hawkish - dovish) / len(labels) if labels else float("nan"),
         "doc_stance_hawkish": hawkish,
         "doc_stance_dovish": dovish,
         "doc_stance_sentences": len(labels),
+        "doc_stance_all_sentences": len(sentences),
     }
 
 

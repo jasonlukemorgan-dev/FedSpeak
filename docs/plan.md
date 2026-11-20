@@ -280,7 +280,7 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 
 1. Pass mark: weighted F1 of at least 0.61 on the test split (the paper's 0.71 minus 0.10), and no decade more than 0.15 below the overall test figure. Fixed before any test clause is scored.
 2. Claude baseline: yes. Claude labels the same 158 clauses in a Claude Code session after the user's labels are saved, so they cannot anchor them. Reported beside the model and the majority class.
-3. Document index: follow the paper. Only sentences holding a word from the Gorodnichenko et al. dictionary (paper Table 1, panels A1 and B1) count, in the numerator and the denominator.
+3. Document index: follow the paper. Only sentences holding a word from the Gorodnichenko et al. dictionary (paper Table 1, panels A1 and B1) count, in the numerator and the denominator. Done 2026-11-20 (`stance.in_paper_filter`, matching as in the authors' code).
 
 ## Open decisions
 

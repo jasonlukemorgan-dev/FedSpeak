@@ -11,7 +11,7 @@ Read `docs/context.md` for the full history, design decisions and known issues b
 A new session should ask the user which option to take before starting work.
 
 1. **Section 2, first metrics (recommended):** EWMA, trailing z-score and bootstrap confidence intervals (`docs/plan.md` section 2). Low effort, not blocked, and they will apply to the stance series too. Ask first: EWMA replaces the 4-meeting average or sits beside it (open decision).
-2. **Stance model, first real run:** access granted, revision pinned, weights cached (2026-11-20). Blocked on the user labelling the blind eval set (`output/audit/stance.html`, save labels to `data/eval/stance_labels.csv`). Not blocked meanwhile: switch the document index to the paper's filtered sentences (decided 2026-11-20). Then: build `fedspeak verify stance --labels` (pass mark fixed in `docs/plan.md` section 4), Claude baseline labels, run the corpus, do the section 4 checks.
+2. **Stance model, first real run:** access granted, revision pinned, weights cached (2026-11-20). Blocked on the user labelling the blind eval set (`output/audit/stance.html`, save labels to `data/eval/stance_labels.csv`). Document index already follows the paper's filtered sentences (done 2026-11-20). After labels: build `fedspeak verify stance --labels` (pass mark fixed in `docs/plan.md` section 4), Claude baseline labels, run the corpus, do the section 4 checks.
 3. **Human audit pass:** `fedspeak audit`, label the sample, `--labels` to score VADER, LM and clause mode. Confirms the scoring choices made without labels.
 4. **Event shading:** replace the hardcoded COVID shading with a configurable list of episodes (known issue 1).
 

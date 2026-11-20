@@ -87,11 +87,36 @@ def test_keyword_stance_is_mean_and_nan_without_hits():
     assert pd.isna(out["recession_stance"])
 
 
-def test_document_index_counts_sentence_labels():
-    text = "Rates will rise. Rates will rise. Prices may fall. The meeting began at noon."
+def test_paper_filter_is_a_plain_lowercase_substring_test():
+    # the authors' code: any(word in s.lower() for word in A1 + B1), no word boundaries, no stemming
+    from fedspeak.stance import in_paper_filter
+    assert in_paper_filter("INFLATION was firm.")
+    assert in_paper_filter("Prices rose.")                       # "price" inside "prices"
+    assert in_paper_filter("Unemployment fell.")
+    assert in_paper_filter("The interest rate was unchanged.")   # two-word term
+    assert not in_paper_filter("Rates will rise.")
+    assert not in_paper_filter("The federal funds rate was unchanged.")   # "fund rate" is not in "funds rate"
+
+
+def test_document_index_counts_only_filtered_sentences():
+    text = ("Inflation will rise. Inflation will rise. Prices may fall. Growth was steady. "
+            "Rates will rise. The meeting began at noon.")
     out = document_index(text, scorer())
+    # four filtered sentences: two hawkish, one dovish, one neutral; "Rates will rise" is left out
     assert out == {"doc_stance_index": pytest.approx((2 - 1) / 4), "doc_stance_hawkish": 2,
-                   "doc_stance_dovish": 1, "doc_stance_sentences": 4}
+                   "doc_stance_dovish": 1, "doc_stance_sentences": 4, "doc_stance_all_sentences": 6}
+
+
+def test_document_index_classifies_only_filtered_sentences():
+    fake = FakeClassifier()
+    document_index("Inflation will rise. Rates will rise. The meeting began at noon.", scorer(classify=fake))
+    assert fake.calls == [["Inflation will rise."]]
+
+
+def test_document_index_without_filtered_sentences_is_nan():
+    out = document_index("Rates will rise. The meeting began at noon.", scorer())
+    assert pd.isna(out["doc_stance_index"])
+    assert (out["doc_stance_sentences"], out["doc_stance_all_sentences"]) == (0, 2)
 
 
 def test_document_index_of_empty_text_is_nan():
@@ -118,8 +143,8 @@ def test_pipeline_adds_stance_columns_and_averages(tmp_path):
         assert df.set_index("date").loc[date, f"{kw}_stance"] == pytest.approx(mean)
     june = df.set_index("date").loc[pd.Timestamp("2022-06-15")]
     assert pd.isna(june["recession_stance"])                 # no hits: NaN, not neutral
-    assert june["doc_stance_index"] == pytest.approx(1 / 2)  # one hawkish sentence of two
-    assert june["doc_stance_sentences"] == 2
+    assert june["doc_stance_index"] == pytest.approx(1)      # one filtered sentence, hawkish
+    assert (june["doc_stance_sentences"], june["doc_stance_all_sentences"]) == (1, 2)
 
 
 def test_pipeline_document_index_can_be_turned_off(tmp_path):
