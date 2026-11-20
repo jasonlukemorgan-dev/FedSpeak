@@ -216,7 +216,7 @@ Dot plot code lives in `dots.py` and its tables in the DuckDB file (see section 
 
 ## 4. Stance model (hawkish or dovish)
 
-Chosen as the next step on 2026-11-09 (option a). Plumbing built on 2026-11-12 and tested with a fake classifier (`stance.py`, pipeline, dashboard, optional extra). Waiting on Hugging Face access (requested 2026-11-12); then: pin the revision, run on the corpus, `fedspeak verify stance`, and the checks below.
+Chosen as the next step on 2026-11-09 (option a). Plumbing built on 2026-11-12 and tested with a fake classifier (`stance.py`, pipeline, dashboard, optional extra). Access granted and revision pinned 2026-11-20. Eval sample drawn 2026-11-20 (`fedspeak audit --stance`). Next: the user labels it, then `fedspeak verify stance --labels` is built and the model runs on the corpus, then the checks below.
 
 ### Model
 
@@ -263,10 +263,12 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 - **Sample:** about 150 hit clauses, stratified by keyword and era (1990s, 2000s, 2010s, 2020s), fixed seed. Drawn and labeled before the model runs, so its scores cannot anchor the labels.
 - **Labels:** hawkish, dovish or neutral, following the paper's annotation guide so our labels mean what the model's labels mean. Read the guide before labeling. Mark clauses that are ambiguous rather than forcing a label.
 - **Split:** about 50 dev clauses for any choice we tune (score thresholds, aggregation), about 100 held-out test clauses scored once, after all choices are fixed.
-- **Metrics:** accuracy, macro-F1 (compared with the paper's reported F1), confusion matrix, results by era, and calibration: Brier score plus a reliability table (do clauses with `p_hawkish` near 0.8 turn out hawkish about 80 percent of the time?).
+- **Built 2026-11-20:** 158 clauses (8 per keyword and decade, 6 for 1990s "recession"), 60 dev and 98 test, in `data/eval/stance_sample.csv`. "Unclear" labels are left out of the metrics and counted separately.
+- **Metrics:** accuracy, weighted F1 (the paper reports weighted F1: 0.7128 on split minutes sentences) and macro-F1, confusion matrix, results by era and by keyword, and calibration: Brier score plus a reliability table (do clauses with `p_hawkish` near 0.8 turn out hawkish about 80 percent of the time?).
 - **Baseline:** majority class. Optional: Claude labels the same clauses inside a Claude Code session (Pro subscription, no API or per-token billing), to see whether the fine-tuned model earns its 1.4 GB. The project uses no paid APIs.
 - **Tooling:** add a stance question to `fedspeak audit` (scores stay hidden until revealed) and `fedspeak verify stance --labels <csv>` to compute the metrics above.
-- **Pass mark:** decided before scoring the test split. Suggested: macro-F1 within 0.10 of the paper's figure and no era far below the rest. If it fails, report stance with that caveat or not at all.
+- **Pass mark:** decided before scoring the test split. Suggested: weighted F1 within 0.10 of the paper's 0.71 and no era far below the rest. If it fails, report stance with that caveat or not at all.
+- **Training overlap:** clauses from meetings released 1996 to October 2022 may be in the model's training data. Check against the authors' public annotated sets and report in-period and out-of-period results apart.
 
 ### Decisions (2026-11-12)
 
@@ -274,8 +276,13 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 2. Scope: per-hit stance plus the whole-document index.
 3. Dashboard: `DASHBOARD_SENTIMENT = "stance"` plus a fourth panel for the document index, shown only when the index is present. Reasoning in `docs/context.md`.
 
+### Decisions (2026-11-20)
+
+1. Pass mark: weighted F1 of at least 0.61 on the test split (the paper's 0.71 minus 0.10), and no decade more than 0.15 below the overall test figure. Fixed before any test clause is scored.
+2. Claude baseline: yes. Claude labels the same 158 clauses in a Claude Code session after the user's labels are saved, so they cannot anchor them. Reported beside the model and the majority class.
+3. Document index: follow the paper. Only sentences holding a word from the Gorodnichenko et al. dictionary (paper Table 1, panels A1 and B1) count, in the numerator and the denominator.
+
 ## Open decisions
 
 - EWMA as a replacement for the rolling mean, or shown beside it.
-- Stance eval set (section 4): sample size, pass mark, and whether to add the optional LLM baseline.
 - New dependencies: `ruptures`, a Loughran-McDonald word list. Approved: uv, pytest (tests only), DuckDB.

@@ -10,6 +10,8 @@
                            build output/audit/audit.html, a page for labelling sampled hits
   fedspeak audit --labels <csv>
                            compare those labels with each scoring method
+  fedspeak audit --stance  build output/audit/stance.html, the blind stance eval page
+                           (draws data/eval/stance_sample.csv on first use, then reuses it)
   fedspeak verify [sources|context]
                            sources: compare PDF and HTML text for every meeting that has both
                            context: score every hit with a word window and with sentences
@@ -75,6 +77,8 @@ def main(argv=None):
     aud = sub.add_parser("audit", help="build the human audit page, or score labels from it")
     aud.add_argument("--labels", help="labels CSV downloaded from the audit page; prints agreement per method")
     aud.add_argument("--per-keyword", type=int, default=None, help="hits sampled per keyword (default 30)")
+    aud.add_argument("--stance", action="store_true",
+                     help="build output/audit/stance.html for the blind stance eval set (draws data/eval/stance_sample.csv once)")
     ver = sub.add_parser("verify", help="verification checks; results in output/verify/")
     ver.add_argument("check", nargs="?", default="sources", choices=["sources", "context"],
                      help="sources: PDF vs HTML text (default); context: window vs sentence scoring")
@@ -86,6 +90,12 @@ def main(argv=None):
         extract(force=args.force, dates={r.meeting_date for r in records})
     elif args.command == "extract":
         extract(force=args.force)
+    elif args.command == "audit" and args.stance:
+        from fedspeak.audit import STANCE_SAMPLE_CSV, build_stance_audit
+        path, n = build_stance_audit()
+        print(f"Stance labelling page with {n} clauses: {path}\nSample (commit it, never redraw once labelling starts): "
+              f"{STANCE_SAMPLE_CSV}\nOpen the page, label every clause, download the labels and save them as "
+              f"data/eval/stance_labels.csv")
     elif args.command == "audit" and args.labels:
         from fedspeak.audit import score_audit
         score_audit(args.labels)

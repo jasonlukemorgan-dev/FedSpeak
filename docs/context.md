@@ -197,7 +197,7 @@ Decision (2026-11-09): default `CONTEXT_MODE` is now "clause", on the corpus evi
 
 Effect on corpus averages (mean of per-meeting sentiment, sentence to clause; Fed-adjusted VADER): uncertainty -0.014 to -0.030, inflation +0.003 to +0.001, employment +0.103 to +0.104, recession -0.107 to -0.075, tightening -0.012 to -0.009. Loughran-McDonald net tone moves by at most 0.03 (tightening -0.34 to -0.30). Largest single-meeting shifts: recession 0.83, uncertainty 0.45, tightening 0.44. Frequency is unchanged. The change is small on average and concentrated in individual meetings, so results from before it are broadly but not exactly comparable.
 
-### Stance model, FOMC-RoBERTa (2026-11-12, not yet run on the corpus)
+### Stance model, FOMC-RoBERTa (2026-11-12; access 2026-11-20, not yet run on the corpus)
 
 Why: VADER and Loughran-McDonald measure tone, not policy direction. "Inflation remained elevated" is negative in tone and hawkish in stance; a dictionary cannot tell those apart. A model fine-tuned on FOMC text can.
 
@@ -210,9 +210,28 @@ Decisions (2026-11-12):
 - Input: the same clause VADER scores, keyword kept in (the model needs the whole clause). The document index uses every sentence from `sentiment.sentence_spans`, labelled by the most likely class.
 - Cache keyed by a hash of model, revision and text in `output/stance_cache.sqlite`. Only the small model config is fetched at startup, to confirm access; the weights load only when some text is not cached.
 
-Still to do after access is granted: pin `STANCE_MODEL_REVISION`, first corpus run, the checks in plan section 4 (index history, correlation with VADER and LM, 20 to 30 hand-read clauses), confirm the paper's training data range, clause splitting and reported F1, and `fedspeak verify stance`.
+Access granted 2026-11-20. Revision pinned to `1c0e40cc6f364fe60f92482ffa496f65647f4a34` (main as of 2026-11-03); weights cached locally and the smoke test passes on the RTX 4050. Not yet run on the corpus: the blind eval set comes first (below).
+
+Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
+- Training data: minutes and speeches released 1996-01-01 to 2022-10-15, press conferences 2011 to 2022. Our 1993 to 1995 meetings and anything released after 2022-10-15 are outside that range. Clauses from inside it may be in the model's own training set, which would flatter in-period accuracy; the annotated sets are public on the authors' GitHub, so overlap with our eval clauses can be checked.
+- Labelled sentences were first filtered to those holding a word from the Gorodnichenko et al. dictionary (inflation, employment, unemployment, growth, interest rate, price, demand and others). "Inflation" and "employment" are in that list; "uncertainty", "recession" and "tightening" are not, so clauses for those keywords may sit further from what the model was trained on. Report eval results by keyword as well as by era.
+- Reported score is **weighted** F1, averaged over three seeds, not macro-F1. RoBERTa-large: 0.7128 on split minutes sentences, 0.7113 on all split data, 0.7114 on a time-based test (train 1996 to 2019, test 2020 to 2022).
+- Sentence splitting: at "but", "however", "even though", "although", "while" and ";", kept only when each part holds a dictionary word. Close to our clause mode but not identical (we also split at "though" and do not require a dictionary word on each side).
+- Document measure: (hawkish - dovish) / total counts only the **filtered** sentences, not every sentence. Our `document_index` divides by all sentences, so neutral boilerplate pulls it toward zero. Decided 2026-11-20 to follow the paper (plan section 4, decisions); the code change is not made yet.
+- Annotation guide (Table 10) is summarized on the labelling page.
+
+### Stance eval set (2026-11-20)
+
+`uv run fedspeak audit --stance` draws `data/eval/stance_sample.csv` once (seed 2026) and writes `output/audit/stance.html`. 158 clauses: 8 per keyword and decade (1990s to 2020s), except 6 for "recession" in the 1990s, which is every 1990s mention. 60 dev, 98 test, assigned within each stratum. Each clause is exactly the text the pipeline sends to the model; repeated clauses are kept once. The page is blind: no dates, source links or model output, items shuffled, opaque ids. Labels: hawkish, dovish, neutral or unclear. The sample is committed and reused on every later build, so it cannot drift if the corpus or matcher changes; labels go to `data/eval/stance_labels.csv`, also committed.
 
 ## Session log
+
+### 2026-11-20
+
+- Hugging Face access granted. Local login via `hf auth login` (device code shown in the terminal, not the browser). The claude.ai Hugging Face connector can read model cards and papers but cannot download weights for local use.
+- Revision pinned, weights cached, smoke test passes on GPU.
+- User chose the eval set before any corpus run (option 1). Built and drawn; labelling is next.
+- The user asked that every test run show per-test results, with new tests shown failing before the fix. The new JS newline test exists because a manual check found a raw line break in the page script that the other tests missed.
 
 ### 2026-11-12
 

@@ -11,6 +11,7 @@ influence the labels. Labels are kept in the browser and downloaded as a CSV.
 score_audit compares downloaded labels with each context variant's score.
 """
 
+import hashlib
 import html
 import json
 import random
@@ -112,7 +113,8 @@ def build_audit(keywords=KEYWORDS, per_keyword=AUDIT_PER_KEYWORD, seed=AUDIT_SEE
   <p class="scores">{scores}</p>
 </section>""")
 
-    page = PAGE.replace("{{ITEMS}}", "\n".join(items)) \
+    page = PAGE.replace("{{STYLE}}", STYLE) \
+               .replace("{{ITEMS}}", "\n".join(items)) \
                .replace("{{COUNT}}", str(len(rows))) \
                .replace("{{STORAGE_KEY}}", json.dumps(f"fedspeak-audit-{seed}-{per_keyword}-{'|'.join(keywords)}")) \
                .replace("{{SEED}}", str(seed))
@@ -145,10 +147,154 @@ def score_audit(labels_csv, sample_csv=AUDIT_DIR / "audit_sample.csv"):
     return df
 
 
-PAGE = """<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FedSpeak Audit</title>
-<style>
+# --- Blind stance eval set (plan section 4) ---
+
+STANCE_EVAL_DIR = PROJECT_ROOT / "data" / "eval"
+STANCE_SAMPLE_CSV = STANCE_EVAL_DIR / "stance_sample.csv"   # committed: the set must not change once labelled
+STANCE_PER_STRATUM = 8        # clauses per keyword and decade: 5 keywords x 4 decades x 8 = 160
+STANCE_DEV_PER_STRATUM = 3    # of those, the dev split for tuning; the other 5 per stratum (100) are held-out test
+
+
+def _era(date):
+    return f"{date[:3]}0s"
+
+
+def draw_stance_sample(keywords=KEYWORDS, per_stratum=STANCE_PER_STRATUM, dev_per_stratum=STANCE_DEV_PER_STRATUM,
+                       seed=AUDIT_SEED, text_dir=TEXT_DIR):
+    """Hit clauses for the blind stance eval set, stratified by keyword and decade.
+
+    Each clause is exactly the text the pipeline sends to the stance model (clause mode,
+    keyword kept). A clause seen before (one clause holding two keywords) is skipped, so
+    no text is labelled or scored twice. Within each stratum the first `dev_per_stratum`
+    clauses drawn form the dev split and the rest the test split. Strata with fewer
+    clauses than `per_stratum` keep all they have.
+    """
+    texts, pool = {}, {}
+    for path in sorted(Path(text_dir).glob("*.txt")):
+        d = path.stem[len("fomcminutes"):]
+        date = f"{d[:4]}-{d[4:6]}-{d[6:]}"
+        texts[date] = path.read_text(encoding="utf-8")
+        for hit in find_hits(texts[date], keywords):
+            pool.setdefault((hit.keyword, _era(date)), []).append((date, hit))
+
+    manifest = pd.read_csv(MANIFEST_CSV, dtype=str).fillna("") if Path(MANIFEST_CSV).exists() else None
+    urls = dict(zip(manifest.meeting_date, manifest.html_url)) if manifest is not None else {}
+
+    rng = random.Random(seed)
+    seen, rows = set(), []
+    for kw in keywords:
+        for era in sorted(e for k, e in pool if k == kw):
+            candidates = list(pool[(kw, era)])
+            rng.shuffle(candidates)
+            taken = 0
+            for date, hit in candidates:
+                if taken == per_stratum:
+                    break
+                (clause,) = score_hits(texts[date], [hit], mode="clause", lm_path=None)
+                if clause["context"] in seen:
+                    continue
+                seen.add(clause["context"])
+                (sentence,) = score_hits(texts[date], [hit], mode="sentence", neighbors=0, lm_path=None)
+                key = f"{date}|{kw}|{hit.start}"
+                rows.append({
+                    "id": "s" + hashlib.sha1(key.encode("utf-8")).hexdigest()[:10],   # opaque: no date on the page
+                    "date": date,
+                    "era": era,
+                    "keyword": kw,
+                    "split": "dev" if taken < dev_per_stratum else "test",
+                    "matched": hit.matched,
+                    "char_start": hit.start,
+                    "clause": clause["context"],
+                    "split_at": clause["split_at"],
+                    "clause_hit_start": clause["words_left"],
+                    "clause_hit_len": hit.word_end - hit.word_start + 1,
+                    "sentence": sentence["context"],
+                    "sentence_clause_start": sentence["words_left"] - clause["words_left"],
+                    "source_url": urls.get(date, ""),
+                })
+                taken += 1
+    return pd.DataFrame(rows)
+
+
+STANCE_GUIDE = """
+<details class="guide"><summary>Labelling guide (from Shah et al. 2023, Table 10)</summary>
+<p>Label the stance the <b>clause</b> implies for monetary policy: <b>hawkish</b> points toward tighter policy
+(higher rates), <b>dovish</b> toward easier policy, <b>neutral</b> toward neither. Judge the clause alone, as the
+model sees it; the full sentence is there only to resolve what a pronoun or phrase refers to. Use <b>unclear</b>
+when you cannot decide, rather than forcing a label.</p>
+<table>
+<tr><th>Topic</th><th>Dovish</th><th>Hawkish</th><th>Neutral</th></tr>
+<tr><td>Economy</td><td>inflation falling, unemployment rising, growth projected low</td>
+<td>inflation rising, unemployment falling, growth projected high, output above potential, slack falling</td>
+<td>unemployment or growth unchanged, maintained, sustained</td></tr>
+<tr><td>Dollar</td><td>dollar appreciates</td><td>dollar depreciates</td><td></td></tr>
+<tr><td>Energy, housing</td><td>oil, energy or house prices fall</td><td>oil, energy or house prices rise</td><td></td></tr>
+<tr><td>Foreign</td><td>US trade deficit falls</td><td>US trade deficit rises</td><td>another nation's economy or trade policy</td></tr>
+<tr><td>Fed expectations, assets</td><td>Fed expects subpar inflation or disinflation, Treasury yields fall, reserves fall</td>
+<td>Fed expects high inflation, Treasury yields rise, TIPS value rises, reserves rise</td><td></td></tr>
+<tr><td>Money supply</td><td>money supply low, M2 rises, loan demand rises</td><td>money supply high, demand for goods rises, loan demand low</td><td></td></tr>
+<tr><td>Phrases</td><td>"accommodative"; focus on "maximum employment"</td><td>focus on "price stability" and "sustained growth"</td>
+<td>"mixed", "moderate", "reaffirmed"</td></tr>
+<tr><td>Labor</td><td>productivity rises</td><td>productivity falls</td><td></td></tr>
+</table></details>"""
+
+
+def build_stance_audit(keywords=KEYWORDS, per_stratum=STANCE_PER_STRATUM, dev_per_stratum=STANCE_DEV_PER_STRATUM,
+                       seed=AUDIT_SEED, sample_csv=STANCE_SAMPLE_CSV, out_dir=AUDIT_DIR, text_dir=TEXT_DIR):
+    """Write the blind stance labelling page. Draws the sample only if `sample_csv` does not exist yet.
+
+    The page shows the clause, its keyword and the full sentence; no dates, sources or
+    model output, and items are shuffled so decades and keywords are mixed.
+    """
+    sample_csv = Path(sample_csv)
+    if sample_csv.exists():
+        sample = pd.read_csv(sample_csv, dtype=str, keep_default_na=False)
+    else:
+        sample = draw_stance_sample(keywords, per_stratum, dev_per_stratum, seed, text_dir)
+        sample_csv.parent.mkdir(parents=True, exist_ok=True)
+        sample.to_csv(sample_csv, index=False)
+        sample = pd.read_csv(sample_csv, dtype=str, keep_default_na=False)
+
+    order = list(range(len(sample)))
+    random.Random(seed).shuffle(order)
+    items = []
+    for n, i in enumerate(order, 1):
+        r = sample.iloc[i]
+        hs, hl, cs = int(r.clause_hit_start), int(r.clause_hit_len), int(r.sentence_clause_start)
+        clause_words = r.clause.split()
+        clause = _render_tokens(clause_words, 0, len(clause_words), hs, hs + hl - 1)
+        context = ""
+        if r.sentence != r.clause:
+            sw = r.sentence.split()
+            sentence = _render_tokens(sw, 0, len(sw), cs + hs, cs + hs + hl - 1, inner=(cs, cs + len(clause_words)))
+            context = f'<details><summary>Full sentence (clause in bold)</summary><p class="window">{sentence}</p></details>'
+        rid = html.escape(r.id)
+        items.append(f"""
+<section class="item" data-id="{rid}">
+  <header><span class="num">{n}</span><span class="kw">{html.escape(r.keyword)}</span></header>
+  <p class="sentence">{clause}</p>
+  {context}
+  <div class="q"><span>Policy stance of this clause</span>
+    <label><input type="radio" name="s-{rid}" value="hawkish">Hawkish</label>
+    <label><input type="radio" name="s-{rid}" value="dovish">Dovish</label>
+    <label><input type="radio" name="s-{rid}" value="neutral">Neutral</label>
+    <label><input type="radio" name="s-{rid}" value="unclear">Unclear</label></div>
+  <input class="note" type="text" placeholder="Note (optional)" data-note="{rid}">
+</section>""")
+
+    key = "fedspeak-stance-" + hashlib.sha1("|".join(sample.id).encode("utf-8")).hexdigest()[:12]
+    page = STANCE_PAGE.replace("{{STYLE}}", STYLE) \
+                      .replace("{{GUIDE}}", STANCE_GUIDE) \
+                      .replace("{{ITEMS}}", "\n".join(items)) \
+                      .replace("{{COUNT}}", str(len(sample))) \
+                      .replace("{{STORAGE_KEY}}", json.dumps(key))
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "stance.html").write_text(page, encoding="utf-8")
+    return out_dir / "stance.html", len(sample)
+
+
+STYLE = """
 :root { --bg:#fbfbf9; --fg:#1d1d1b; --muted:#6b6b66; --card:#fff; --line:#e3e2dc; --mark:#ffe28a; --accent:#2f5d8a; }
 @media (prefers-color-scheme: dark) { :root { --bg:#16171a; --fg:#e7e6e1; --muted:#9a9a94; --card:#1f2024; --line:#33343a; --mark:#6b5310; --accent:#8ab4e0; } }
 * { box-sizing:border-box } body { margin:0; background:var(--bg); color:var(--fg); font:16px/1.55 system-ui, sans-serif; }
@@ -164,9 +310,17 @@ button { font:inherit; padding:6px 12px; border:1px solid var(--line); backgroun
 mark { background:var(--mark); color:inherit; padding:0 2px; border-radius:3px }
 .q { display:flex; flex-wrap:wrap; gap:6px 14px; margin:6px 0; font-size:15px } .q span { min-width:220px; color:var(--muted) }
 .note { width:100%; margin-top:6px; padding:6px 8px; font:inherit; font-size:14px; border:1px solid var(--line); border-radius:6px; background:var(--bg); color:var(--fg) }
+a { color:var(--accent) }
+.guide { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:4px 16px; margin:0 0 16px; font-size:14px }
+.guide table { border-collapse:collapse; width:100%; margin:8px 0 } .guide td, .guide th { border-top:1px solid var(--line); padding:4px 6px; text-align:left; vertical-align:top }
+"""
+
+PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FedSpeak Audit</title>
+<style>{{STYLE}}
 .scores { display:none; font-size:13px; color:var(--muted); margin:8px 0 0; font-family:ui-monospace, monospace }
 body.reveal .scores { display:block }
-a { color:var(--accent) }
 </style></head><body><main>
 <h1>FedSpeak Audit</h1>
 <p class="intro">{{COUNT}} keyword hits drawn at random from all FOMC minutes since 1993 (seed {{SEED}}). For each one, mark whether
@@ -214,6 +368,52 @@ document.getElementById("download").addEventListener("click", () => {
   const a = document.createElement("a");
   a.href = URL.createObjectURL(new Blob([lines.join("\\n")], { type: "text/csv" }));
   a.download = "fedspeak_audit_labels.csv"; a.click();
+});
+refresh();
+</script></body></html>
+"""
+
+
+STANCE_PAGE = """<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FedSpeak Stance Labels</title>
+<style>{{STYLE}}</style></head><body><main>
+<h1>FedSpeak Stance Labels</h1>
+<p class="intro">{{COUNT}} clauses from FOMC minutes, each containing a keyword, in shuffled order. Label the monetary policy stance
+each clause implies. Dates and model output are left out on purpose so they cannot steer the label. Answers are saved in this
+browser as you go. When done, download the labels and save the file as <code>data/eval/stance_labels.csv</code>.</p>
+{{GUIDE}}
+<div class="bar"><span id="progress"></span>
+  <button id="download">Download labels (CSV)</button></div>
+{{ITEMS}}
+</main>
+<script>
+const KEY = {{STORAGE_KEY}};
+let state = {};
+try { state = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch (e) { state = {}; }
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) {} };
+const items = [...document.querySelectorAll(".item")];
+function refresh() {
+  let done = 0;
+  for (const el of items) { const s = state[el.dataset.id] || {}; el.classList.toggle("done", !!s.stance); if (s.stance) done++; }
+  document.getElementById("progress").textContent = done + " of " + items.length + " labelled";
+}
+for (const el of items) {
+  const id = el.dataset.id, s = state[id] || {};
+  for (const input of el.querySelectorAll("input[type=radio]")) {
+    if (s.stance === input.value) input.checked = true;
+    input.addEventListener("change", () => { state[id] = { ...(state[id] || {}), stance: input.value }; save(); refresh(); });
+  }
+  const note = el.querySelector(".note"); note.value = s.note || "";
+  note.addEventListener("input", () => { state[id] = { ...(state[id] || {}), note: note.value }; save(); });
+}
+document.getElementById("download").addEventListener("click", () => {
+  const q = (v) => '"' + String(v || "").replace(/"/g, '""') + '"';
+  const lines = ["id,stance,note"];
+  for (const el of items) { const s = state[el.dataset.id] || {}; lines.push([el.dataset.id, s.stance, s.note].map(q).join(",")); }
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([lines.join("\\n")], { type: "text/csv" }));
+  a.download = "stance_labels.csv"; a.click();
 });
 refresh();
 </script></body></html>

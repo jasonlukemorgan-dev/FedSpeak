@@ -28,7 +28,7 @@ DASHBOARD_SENTIMENT = "vader"      # sentiment shown on the dashboard: "vader" (
 
 # --- Stance model (optional: `uv sync --extra stance`, gated on Hugging Face, CC BY-NC 4.0) ---
 STANCE_MODEL = None                # "gtfintechlab/FOMC-RoBERTa" to score hawkish/dovish stance; None leaves it off
-STANCE_MODEL_REVISION = None       # commit hash to pin the model version; None follows the main branch
+STANCE_MODEL_REVISION = "1c0e40cc6f364fe60f92482ffa496f65647f4a34"  # pinned 2026-11-20 (main as of 2026-11-03); None follows the main branch
 STANCE_DOCUMENT_INDEX = True       # also score every sentence for a whole-meeting index (about 120k sentences; slow on CPU)
 STANCE_BATCH_SIZE = 32             # texts per model call; lower it if the GPU runs out of memory
 
