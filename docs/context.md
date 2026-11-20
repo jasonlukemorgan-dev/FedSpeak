@@ -234,6 +234,14 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - User chose the eval set before any corpus run (option 1). Built and drawn; labelling is next.
 - The user asked that every test run show per-test results, with new tests shown failing before the fix. The new JS newline test exists because a manual check found a raw line break in the page script that the other tests missed.
 - Document index switched to the paper's filtered sentences, with the authors' substring matching (above). Not blocked on labels; the model has still not scored any corpus text.
+- Security review of both commits: no findings (page text is HTML-escaped, no secrets, no new SQL or file paths from input).
+- Open question, raised by the user: one non-expert labeller makes the eval measure agreement with that person, not with expert Fed readers. Brainstormed, nothing decided or built:
+  1. Rater calibration: the user labels 50 to 100 sentences from the authors' held-out test split (not their training data) blind, and agreement with the authors' labels shows how far the user's labels can be trusted.
+  2. Several raters with agreement statistics (Cohen's or Fleiss' kappa, Krippendorff's alpha): peers, or screened crowd workers. Only clauses where raters disagree go to an expert, which keeps expert time small.
+  3. Model judges (Claude in a Claude Code session, small open models on the local GPU) as extra raters and tie-breakers, not ground truth: they share errors and may have seen the minutes.
+  4. Label-free check: the document index against Treasury yield moves on minutes release days (FRED), as the paper did. Meeting level only, and other news moves markets too.
+  Leading idea: 1, plus 2 on the disagreements only, plus 4. The pass mark in plan section 4 may need revisiting once chosen. Labelling is on hold until this is decided.
+- Commits `aa0a0f4` and `b7296b1` are local only; the user will push later.
 
 ### 2026-11-12
 
