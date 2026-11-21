@@ -14,7 +14,8 @@ import numpy as np
 import pandas as pd
 
 from fedspeak.config import (
-    BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, CI_LEVEL, CI_MIN_HITS, EWMA_SPAN, ZSCORE_MIN_PERIODS, ZSCORE_WINDOW,
+    BOOTSTRAP_SAMPLES, BOOTSTRAP_SEED, CI_LEVEL, CI_MIN_HITS, EWMA_SPAN, TREND_WINDOW, ZSCORE_MIN_PERIODS,
+    ZSCORE_WINDOW,
 )
 
 # measure: (suffix of the per-meeting column after the keyword, hit column it averages or None)
@@ -27,7 +28,8 @@ KEYWORD_MEASURES = {
 # Whole-meeting measures, not tied to a keyword. No hit scores, so no interval.
 DOCUMENT_MEASURES = {"lm": "doc_lm_tone", "stance": "doc_stance_index"}
 DOCUMENT = "(document)"
-COLUMNS = ["date", "keyword", "measure", "value", "n", "ewma", "zscore", "ci_low", "ci_high"]
+COLUMNS = ["date", "keyword", "measure", "value", "n", "ci_low", "ci_high",
+           "trend", "trend_ci_low", "trend_ci_high", "ewma", "zscore"]
 
 
 def ewma(values, span=EWMA_SPAN):
@@ -38,6 +40,20 @@ def ewma(values, span=EWMA_SPAN):
     """
     s = pd.Series(values, dtype=float).reset_index(drop=True)
     return s.ewm(span=span, adjust=True, ignore_na=False).mean().where(s.notna())
+
+
+def pooled_trend(values, n, window=TREND_WINDOW):
+    """Mean over every mention in the last `window` meetings: sum(mean x n) / sum(n).
+
+    Each mention counts once, so a meeting with 40 mentions outweighs one with 2 (a mean
+    of meeting means would weigh them equally). Meetings without mentions add nothing.
+    NaN when the window holds no mentions.
+    """
+    v = pd.Series(values, dtype=float).reset_index(drop=True)
+    w = pd.Series(n, dtype=float).reset_index(drop=True).where(v.notna(), 0.0)
+    total = (v.fillna(0.0) * w).rolling(window, min_periods=1).sum()
+    count = w.rolling(window, min_periods=1).sum()
+    return total / count.where(count > 0)
 
 
 def trailing_zscore(values, window=ZSCORE_WINDOW, min_periods=ZSCORE_MIN_PERIODS):
@@ -73,20 +89,25 @@ def _seed(base, date, keyword, measure):
     return [base, zlib.crc32(f"{date:%Y-%m-%d}|{keyword}|{measure}".encode())]
 
 
-def _rows(dates, keyword, measure, values, n, span, window, min_periods):
+def _rows(dates, keyword, measure, values, n, trend, span, window, min_periods):
     values = pd.Series(values, dtype=float).reset_index(drop=True)
+    nan = float("nan")
     return pd.DataFrame({
         "date": dates, "keyword": keyword, "measure": measure, "value": values,
-        "n": pd.Series(n, dtype=float).reset_index(drop=True),
+        "n": pd.Series(n, dtype=float).reset_index(drop=True), "ci_low": nan, "ci_high": nan,
+        "trend": pd.Series(trend, dtype=float).reset_index(drop=True), "trend_ci_low": nan, "trend_ci_high": nan,
         "ewma": ewma(values, span), "zscore": trailing_zscore(values, window, min_periods),
-        "ci_low": float("nan"), "ci_high": float("nan"),
     })
 
 
 def compute_metrics(meetings, hits, keywords, span=EWMA_SPAN, window=ZSCORE_WINDOW,
                     min_periods=ZSCORE_MIN_PERIODS, level=CI_LEVEL, min_hits=CI_MIN_HITS,
-                    n_boot=BOOTSTRAP_SAMPLES, seed=BOOTSTRAP_SEED):
+                    n_boot=BOOTSTRAP_SAMPLES, seed=BOOTSTRAP_SEED, trend_window=TREND_WINDOW):
     """Metrics table (COLUMNS) from process_minutes output, or the same frames read back from CSV.
+
+    `trend` is the line the charts draw: for tone, every mention in the last trend_window
+    meetings pooled (pooled_trend), with its own interval from those pooled hits; for
+    frequency and the document measures, the plain mean of the last trend_window values.
 
     Measures appear only when the run produced them (LM needs the dictionary, stance the model).
     Raises RuntimeError if a meeting's value is not the mean of its hit scores, which would
@@ -99,12 +120,17 @@ def compute_metrics(meetings, hits, keywords, span=EWMA_SPAN, window=ZSCORE_WIND
     frames = []
 
     for kw in keywords:
+        n = meetings[f"{kw}_raw"]
         for measure, (suffix, hit_col) in KEYWORD_MEASURES.items():
             col = f"{kw}{suffix}"
             if col not in meetings:
                 continue
-            rows = _rows(dates, kw, measure, meetings[col], meetings[f"{kw}_raw"], span, window, min_periods)
+            values = meetings[col]
+            trend = pooled_trend(values, n, trend_window) if hit_col else \
+                values.rolling(trend_window, min_periods=1).mean()
+            rows = _rows(dates, kw, measure, values, n, trend, span, window, min_periods)
             if hit_col:
+                per_meeting = []
                 for i, (date, value) in enumerate(zip(dates, rows["value"])):
                     group = by_meeting.get((date, kw))
                     scores = group[hit_col].to_numpy(dtype=float) if group is not None else np.array([])
@@ -113,14 +139,19 @@ def compute_metrics(meetings, hits, keywords, span=EWMA_SPAN, window=ZSCORE_WIND
                         raise RuntimeError(f"{date:%Y-%m-%d} {kw} {measure}: meeting value {value} is not the "
                                            f"mean of its {len(scores)} hit scores ({mean}); are meetings and "
                                            f"hits from the same run?")
+                    per_meeting.append(scores)
                     rows.loc[i, ["ci_low", "ci_high"]] = bootstrap_ci(
                         scores, level, min_hits, n_boot, _seed(seed, date, kw, measure))
+                    pooled = np.concatenate(per_meeting[max(0, i - trend_window + 1):])
+                    rows.loc[i, ["trend_ci_low", "trend_ci_high"]] = bootstrap_ci(
+                        pooled, level, min_hits, n_boot, _seed(seed, date, kw, measure + "|trend"))
             frames.append(rows)
 
     for measure, col in DOCUMENT_MEASURES.items():
         if col in meetings:
             n = meetings["doc_stance_sentences"] if measure == "stance" and "doc_stance_sentences" in meetings else None
-            frames.append(_rows(dates, DOCUMENT, measure, meetings[col], n, span, window, min_periods))
+            trend = meetings[col].rolling(trend_window, min_periods=1).mean()
+            frames.append(_rows(dates, DOCUMENT, measure, meetings[col], n, trend, span, window, min_periods))
 
     if not frames:
         return pd.DataFrame(columns=COLUMNS)

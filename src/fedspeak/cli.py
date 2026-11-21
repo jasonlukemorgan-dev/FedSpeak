@@ -50,7 +50,7 @@ def run():
     print(f"Saved {len(hits)} keyword hits to {HITS_CSV}")
     metrics = compute_metrics(df, hits, KEYWORDS)
     metrics.to_csv(METRICS_CSV, index=False)
-    print(f"Saved {len(metrics)} metric rows (EWMA, z-score, confidence interval) to {METRICS_CSV}\n")
+    print(f"Saved {len(metrics)} metric rows (trend, z-score, confidence intervals) to {METRICS_CSV}\n")
     print(df[["date"] + KEYWORDS + [f"{kw}_sentiment" for kw in KEYWORDS]].to_string(index=False))
 
     build_dashboard(df, KEYWORDS)

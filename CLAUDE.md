@@ -10,7 +10,8 @@ Read `docs/context.md` for the full history, design decisions and known issues b
 
 A new session should ask the user which option to take before starting work.
 
-1. **UI mockup (recommended):** a clickable mockup built from real `output/` data (click a meeting to read its sentences, z-score heatmap, CI bands, event shading), then choose static web app, Streamlit or Dash (`docs/plan.md` open decisions). Section 2 first metrics are done (2026-11-21).
+1. **Event study (recommended, chosen 2026-11-21):** a configurable, committed list of episodes (recessions, first hikes and cuts, one source per row) replacing the COVID-only shading (known issue 1), then a view lining episodes up at time zero, 8 meetings before to 8 after (`docs/plan.md` section 2, "Next"). Ask first: which episodes, and whether to align on meeting count or calendar time.
+1b. **Front end:** the mockup (private claude.ai canvas, 2026-11-21) is liked; choose static web app, Streamlit or Dash (`docs/plan.md` open decisions).
 2. **Stance model, decide how to label:** access granted, revision pinned, weights cached, document index follows the paper (all 2026-11-20). Labelling of the blind eval set (`output/audit/stance.html`, labels to `data/eval/stance_labels.csv`) is on hold: one non-expert labeller is a weak answer key. First choose a labelling approach from the four options in `docs/context.md` (session log 2026-11-20): rater calibration on the authors' held-out test split, multiple raters with disagreements adjudicated, model judges, market-reaction check. After labels: build `fedspeak verify stance --labels` (pass mark fixed in `docs/plan.md` section 4), Claude baseline labels, run the corpus, do the section 4 checks.
 3. **Human audit pass:** `fedspeak audit`, label the sample, `--labels` to score VADER, LM and clause mode. Confirms the scoring choices made without labels.
 4. **Event shading:** replace the hardcoded COVID shading with a configurable list of episodes (known issue 1).
@@ -32,7 +33,7 @@ FedSpeak/
     verify.py          verification checks (`fedspeak verify sources|context`)
     audit.py           human audit page and label scoring (`fedspeak audit`)
     match.py           find_hits (the one keyword matcher) and frequency
-    metrics.py         EWMA, trailing z-score, bootstrap CIs; writes the tidy metrics table
+    metrics.py         pooled 4-meeting trend, trailing z-score, bootstrap CIs (EWMA in the table only); writes the tidy metrics table
     sentiment.py       sentence splitting and VADER score for each keyword hit
     lm.py              Loughran-McDonald measures per hit and per document (optional dictionary)
     stance.py          hawkish/dovish stance from FOMC-RoBERTa per hit and per document (optional extra, cached)
@@ -55,7 +56,7 @@ FedSpeak/
     plan.md            detailed plan: verification, metrics, dot plot
 ```
 
-Current focus: section 1 (data verification) of `docs/plan.md`. Section 0 and 1.1 to 1.3 (text source, shared matcher, hit records) are done; 1.4 to 1.6 are done; `CONTEXT_MODE` defaults to "clause": the hit's sentence split at contrast words (decided 2026-11-09, after "sentence" on 2026-11-08; both without audit labels; the audit page is an optional later check). Section 1 remaining: an audit labelling pass when the user wants one. Fed word list, keyword self-exclusion, Loughran-McDonald and clause splitting (option b) are in. Next step chosen 2026-11-09: option (a), a hawkish/dovish stance model using the "Trillion Dollar Words" FOMC-RoBERTa (CC BY-NC 4.0), section 4 of `docs/plan.md`. Plumbing built 2026-11-12 (`stance.py`, CUDA torch as the `stance` extra, dashboard option and fourth panel), tested with a fake classifier, off by default. Access granted and revision pinned 2026-11-20; the blind eval sample is drawn; labels come before any corpus run, and how to label (calibration, several raters, market check) is an open question raised 2026-11-20. Document index follows the paper's filtered sentences. Section 2 metrics (option c) come after. Sentiment is NaN when a keyword has no mentions; code downstream must handle NaN. Section 2 first metrics done 2026-11-21 (`metrics.py`, `output/metrics.csv`, EWMA beside the 4-meeting average). The user wants a sleeker interactive front end: a mockup from real output comes next, before choosing a framework. Add new modules (`dots.py`) when their work starts, not as empty files.
+Current focus: section 1 (data verification) of `docs/plan.md`. Section 0 and 1.1 to 1.3 (text source, shared matcher, hit records) are done; 1.4 to 1.6 are done; `CONTEXT_MODE` defaults to "clause": the hit's sentence split at contrast words (decided 2026-11-09, after "sentence" on 2026-11-08; both without audit labels; the audit page is an optional later check). Section 1 remaining: an audit labelling pass when the user wants one. Fed word list, keyword self-exclusion, Loughran-McDonald and clause splitting (option b) are in. Next step chosen 2026-11-09: option (a), a hawkish/dovish stance model using the "Trillion Dollar Words" FOMC-RoBERTa (CC BY-NC 4.0), section 4 of `docs/plan.md`. Plumbing built 2026-11-12 (`stance.py`, CUDA torch as the `stance` extra, dashboard option and fourth panel), tested with a fake classifier, off by default. Access granted and revision pinned 2026-11-20; the blind eval sample is drawn; labels come before any corpus run, and how to label (calibration, several raters, market check) is an open question raised 2026-11-20. Document index follows the paper's filtered sentences. Section 2 metrics (option c) come after. Sentiment is NaN when a keyword has no mentions; code downstream must handle NaN. Section 2 first metrics done 2026-11-21 (`metrics.py`, `output/metrics.csv`; one pooled 4-meeting trend, EWMA kept in the table only). UI mockup built the same day as a private claude.ai canvas (liked: IBM Plex type, "no mentions" wording); framework not chosen yet. Next chosen: configurable episodes plus an event study view. Add new modules (`dots.py`) when their work starts, not as empty files.
 
 Keep the hierarchy strict: source in `src/`, documentation in `docs/`, nothing loose at the root beyond the files listed above. Generated outputs go in `output/` (git-ignored): `fomc_analysis.csv`, `hits.csv`, `metrics.csv`, `fomc_dashboard.html`, `verify/`.
 
@@ -69,7 +70,7 @@ Keep the hierarchy strict: source in `src/`, documentation in `docs/`, nothing l
 - Downloaded and text files are named `fomcminutesYYYYMMDD.{pdf,htm,txt}`, using the last day of the meeting. The date parser depends on this.
 - Install: `uv sync`. Add packages with `uv add <name>` (or `uv add --dev <name>` for test tools), never pip. Stance model: `uv sync --extra stance` and `uv run --extra stance fedspeak`.
 - Run: `uv run fedspeak fetch`, then `uv run fedspeak` (or `uv run python -m fedspeak`). Tests: `uv run pytest` (no network access in tests).
-- Outputs in `output/`: `fomc_analysis.csv` (one row per meeting), `hits.csv` (one row per keyword hit with scored context, the audit trail behind every number), `metrics.csv` (one row per meeting, keyword and measure: value, n, EWMA, z-score, CI), `fomc_dashboard.html`, console summary.
+- Outputs in `output/`: `fomc_analysis.csv` (one row per meeting), `hits.csv` (one row per keyword hit with scored context, the audit trail behind every number), `metrics.csv` (one row per meeting, keyword and measure: value, n, CIs, trend, EWMA, z-score), `fomc_dashboard.html`, console summary.
 
 ## Pipeline (`src/fedspeak/`)
 
@@ -88,7 +89,7 @@ Keep the hierarchy strict: source in `src/`, documentation in `docs/`, nothing l
 - `vertical_spacing=0.12` and figure `height=1100`. Raised from 0.06 and 950 because year labels collided with subplot titles.
 - Year tick labels on panels 1 and 2 only (`tickformat="%Y"`, `dtick="M12"`, `tickangle=-45`).
 - COVID recession shading kept, annotation text removed deliberately to reduce clutter.
-- Dark theme, 4-meeting rolling average drawn bold over a dotted raw line. EWMA lines exist behind the Trend toggle and are hidden by default.
+- Dark theme, 4-meeting trend drawn bold over a dotted raw line. For tone the trend pools every mention in the window (`metrics.pooled_trend`), decided 2026-11-21; no EWMA on the charts.
 
 ## Conventions
 

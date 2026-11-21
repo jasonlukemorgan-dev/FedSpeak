@@ -7,7 +7,7 @@ import pandas as pd
 import pytest
 
 from fedspeak.extract import text_filename
-from fedspeak.metrics import COLUMNS, bootstrap_ci, compute_metrics, ewma, trailing_zscore
+from fedspeak.metrics import COLUMNS, bootstrap_ci, compute_metrics, ewma, pooled_trend, trailing_zscore
 from fedspeak.pipeline import process_minutes
 from test_pipeline import make_corpus
 
@@ -141,18 +141,40 @@ def test_metrics_read_hits_from_csv_with_string_dates(tmp_path):
     pd.testing.assert_frame_equal(from_csv, compute_metrics(df, hits, KW))
 
 
-# --- Dashboard trend toggle ---
+# --- Pooled 4-meeting trend ---
 
-def test_dashboard_ewma_hidden_by_default_with_trend_toggle(tmp_path, monkeypatch):
+def test_pooled_trend_counts_every_mention_once():
+    # One mention at +1.0, then nine at 0.0: pooled is 0.1, the mean of meeting means would be 0.5.
+    trend = pooled_trend([1.0, 0.0], [1, 9], window=4)
+    assert trend.iloc[1] == pytest.approx(0.1)
+
+
+def test_pooled_trend_skips_meetings_without_mentions_and_drops_old_ones():
+    trend = pooled_trend([1.0, NAN, NAN, NAN, NAN], [2, 0, 0, 0, 0], window=4)
+    assert trend.iloc[3] == pytest.approx(1.0)   # still inside the 4-meeting window
+    assert math.isnan(trend.iloc[4])             # window holds no mentions any more
+
+
+def test_metrics_trend_interval_pools_hits_across_the_window(tmp_path):
+    # Two mentions per meeting: too few for a meeting interval, enough for a 4-meeting one.
+    text_dir = tmp_path / "text"
+    text_dir.mkdir()
+    for i, date in enumerate(["2020-01-29", "2020-03-15", "2020-04-29", "2020-06-10"]):
+        text = ["Inflation was good. Inflation was bad. ", "Inflation was terrible. Inflation was excellent. "][i % 2]
+        (text_dir / text_filename(date)).write_text(text, encoding="utf-8")
+    m = compute_metrics(*process_minutes(text_dir, ["inflation"], lm_path=None), ["inflation"])
+    v = m[m.measure == "vader"].reset_index(drop=True)
+    assert v.ci_low.isna().all()
+    assert v.trend_ci_low.iloc[0:1].isna().all() and v.trend_ci_low.iloc[1:].notna().all()
+    assert (v.trend_ci_low <= v.trend).iloc[1:].all() and (v.trend <= v.trend_ci_high).iloc[1:].all()
+
+
+def test_dashboard_tone_trend_is_pooled_and_has_no_ewma_toggle(tmp_path, monkeypatch):
     import fedspeak.dashboard as dashboard
     monkeypatch.setattr(dashboard, "DASHBOARD_HTML", tmp_path / "dash.html")
     df, _ = run_corpus(tmp_path)
-    fig = dashboard.build_dashboard(df, KW, measure="vader", show=False)
-    ewma_traces = [t for t in fig.data if "EWMA" in t.name]
-    assert len(ewma_traces) == len(KW) * 2   # frequency and sentiment per keyword
-    assert all(t.visible is False for t in ewma_traces)
-    labels = [b.label for b in fig.layout.updatemenus[0].buttons]
-    assert labels == ["4-mtg avg", "EWMA", "Both"]
-    ewma_only = fig.layout.updatemenus[0].buttons[1].args[0]["visible"]
-    assert [v for t, v in zip(fig.data, ewma_only) if "EWMA" in t.name] == [True] * len(ewma_traces)
-    assert not any(v for t, v in zip(fig.data, ewma_only) if "4-mtg avg" in t.name)
+    fig = dashboard.build_dashboard(df.copy(), KW, measure="vader", show=False)
+    trace = next(t for t in fig.data if t.name == "inflation sentiment (4-mtg avg)")
+    expected = pooled_trend(df["inflation_sentiment"], df["inflation_raw"])
+    assert list(trace.y) == pytest.approx(list(expected))
+    assert not any("EWMA" in (t.name or "") for t in fig.data) and not fig.layout.updatemenus

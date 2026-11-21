@@ -27,7 +27,8 @@ LM_DICTIONARY = DATA_DIR / "lexicon" / "external" / "Loughran-McDonald_MasterDic
 DASHBOARD_SENTIMENT = "vader"      # sentiment shown on the dashboard: "vader" (Fed-adjusted), "lm" (Loughran-McDonald net tone) or "stance"
 
 # --- Metrics (plan section 2; all windows count meetings, not calendar time) ---
-EWMA_SPAN = 8             # exponentially weighted trend; 8 meetings is about one year (centre of mass 3.5 meetings back)
+TREND_WINDOW = 4          # trend line: the last 4 meetings (about six months); tone pools every mention in the window
+EWMA_SPAN = 8             # exponentially weighted trend, kept in metrics.csv only; 8 meetings is about one year
 ZSCORE_WINDOW = 16        # trailing baseline for the z-score: the previous 16 meetings, about two years
 ZSCORE_MIN_PERIODS = 8    # z-score is NaN until the baseline holds this many values
 CI_LEVEL = 0.95           # bootstrap confidence interval on each meeting's mean hit score
