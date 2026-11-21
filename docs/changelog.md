@@ -35,6 +35,7 @@ Newest first.
 - Blind stance eval set (plan section 4): `fedspeak audit --stance` draws `data/eval/stance_sample.csv` (158 clauses stratified by keyword and decade, 60 dev and 98 test, committed) and writes a labelling page with no dates or model output. Shared page styling moved to `audit.STYLE`; the tone audit page is unchanged. Tests in `tests/test_stance_eval.py`.
 - Document stance index now follows the paper: only sentences holding a term from its dictionary filter (Table 1, panels A1 and B1, `stance.PAPER_FILTER_TERMS`) are classified and counted, matched by plain substring as in the authors' code. Neutral boilerplate no longer pulls the index toward zero, and about 55 percent fewer sentences go to the model. New column `doc_stance_all_sentences`; `doc_stance_sentences` now counts filtered sentences.
 - First run on real minutes (2020) worked end to end. It surfaced values the verification work must explain, for example `tightening` sentiment above +0.9 from single mentions and `uncertainty` reading +0.71 in December 2020.
+- Section 2 metrics (`metrics.py`): EWMA, trailing z-score and bootstrap confidence intervals for every keyword and measure, written to `output/metrics.csv` on each run. The dashboard gains a Trend toggle (4-meeting average, EWMA, both); the default view is unchanged. numpy is now a direct dependency.
 
 ## Version 5: Layout spacing
 

@@ -26,6 +26,15 @@ EXCLUDE_KEYWORD_FROM_SCORE = True  # the keyword's own words do not score its se
 LM_DICTIONARY = DATA_DIR / "lexicon" / "external" / "Loughran-McDonald_MasterDictionary_1993-2025.csv"  # optional, not committed
 DASHBOARD_SENTIMENT = "vader"      # sentiment shown on the dashboard: "vader" (Fed-adjusted), "lm" (Loughran-McDonald net tone) or "stance"
 
+# --- Metrics (plan section 2; all windows count meetings, not calendar time) ---
+EWMA_SPAN = 8             # exponentially weighted trend; 8 meetings is about one year (centre of mass 3.5 meetings back)
+ZSCORE_WINDOW = 16        # trailing baseline for the z-score: the previous 16 meetings, about two years
+ZSCORE_MIN_PERIODS = 8    # z-score is NaN until the baseline holds this many values
+CI_LEVEL = 0.95           # bootstrap confidence interval on each meeting's mean hit score
+CI_MIN_HITS = 3           # fewer hits than this: no interval (NaN), the spread is not estimable
+BOOTSTRAP_SAMPLES = 2000
+BOOTSTRAP_SEED = 2026     # combined with meeting, keyword and measure, so intervals do not depend on the run's range
+
 # --- Stance model (optional: `uv sync --extra stance`, gated on Hugging Face, CC BY-NC 4.0) ---
 STANCE_MODEL = None                # "gtfintechlab/FOMC-RoBERTa" to score hawkish/dovish stance; None leaves it off
 STANCE_MODEL_REVISION = "1c0e40cc6f364fe60f92482ffa496f65647f4a34"  # pinned 2026-11-20 (main as of 2026-11-03); None follows the main branch
@@ -36,6 +45,7 @@ STANCE_BATCH_SIZE = 32             # texts per model call; lower it if the GPU r
 OUTPUT_DIR = PROJECT_ROOT / "output"
 OUTPUT_CSV = OUTPUT_DIR / "fomc_analysis.csv"      # one row per meeting
 HITS_CSV = OUTPUT_DIR / "hits.csv"                 # one row per keyword hit, with scored context
+METRICS_CSV = OUTPUT_DIR / "metrics.csv"           # one row per meeting, keyword and measure: value, EWMA, z-score, CI
 DASHBOARD_HTML = OUTPUT_DIR / "fomc_dashboard.html"
 STANCE_CACHE = OUTPUT_DIR / "stance_cache.sqlite"  # model results keyed by (model, revision, text); safe to delete
 SNIPPETS_PER_KEYWORD = 3  # most sentiment-charged snippets printed per keyword after a run

@@ -20,13 +20,14 @@
 import argparse
 
 from fedspeak.config import (
-    END_DATE, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, OUTPUT_CSV, SNIPPETS_PER_KEYWORD,
+    END_DATE, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, METRICS_CSV, OUTPUT_CSV, SNIPPETS_PER_KEYWORD,
     START_DATE, TEXT_DIR,
 )
 
 
 def run():
     from fedspeak.dashboard import build_dashboard
+    from fedspeak.metrics import compute_metrics
     from fedspeak.pipeline import process_minutes
     from fedspeak.report import export_snippets, print_summary
     from fedspeak.stance import scorer_from_config
@@ -46,7 +47,10 @@ def run():
     df.to_csv(OUTPUT_CSV, index=False)
     hits.to_csv(HITS_CSV, index=False)
     print(f"Saved {len(df)} meetings to {OUTPUT_CSV}")
-    print(f"Saved {len(hits)} keyword hits to {HITS_CSV}\n")
+    print(f"Saved {len(hits)} keyword hits to {HITS_CSV}")
+    metrics = compute_metrics(df, hits, KEYWORDS)
+    metrics.to_csv(METRICS_CSV, index=False)
+    print(f"Saved {len(metrics)} metric rows (EWMA, z-score, confidence interval) to {METRICS_CSV}\n")
     print(df[["date"] + KEYWORDS + [f"{kw}_sentiment" for kw in KEYWORDS]].to_string(index=False))
 
     build_dashboard(df, KEYWORDS)

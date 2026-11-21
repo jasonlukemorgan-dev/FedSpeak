@@ -157,14 +157,14 @@ Clause mode (2026-11-09): `CONTEXT_MODE = "clause"` scores only the keyword's cl
 
 ## 2. Additional metrics
 
-Constraint: about 80 meetings over ten years. Prefer simple, interpretable statistics over models with many parameters.
+Constraint: 270 meetings from 1993, about eight a year, and many keywords are sparse. Prefer simple, interpretable statistics over models with many parameters. Windows count meetings, not calendar time.
 
 | Metric | What it answers | Effort |
 |---|---|---|
-| EWMA | Smoothed trend that weights recent meetings more than a flat rolling mean. Replaces or sits beside the 4-meeting average. | Low |
-| Trailing z-score | How unusual this meeting is compared with the previous two years. Puts keywords on a common scale and flags outlier meetings. | Low |
-| Bootstrap confidence intervals on sentiment | How much to trust each sentiment point. An average of 2 hits is mostly noise, an average of 40 is meaningful. | Low |
-| Loughran-McDonald net tone | Finance-specific tone: (negative words minus positive words) divided by total words. Standard in research on Fed text and a check on VADER. | Medium |
+| EWMA | Smoothed trend that weights recent meetings more than a flat rolling mean. Sits beside the 4-meeting average (decided 2026-11-21). Done. | Low |
+| Trailing z-score | How unusual this meeting is compared with the previous two years. Puts keywords on a common scale and flags outlier meetings. Done. | Low |
+| Bootstrap confidence intervals on sentiment | How much to trust each sentiment point. An average of 2 hits is mostly noise, an average of 40 is meaningful. Done. | Low |
+| Loughran-McDonald net tone | Finance-specific tone. Already computed per hit and per document by `lm.py` (2026-11-08); the metrics table carries it. Remaining: compare it with VADER. | Low |
 | Co-occurrence | Which words appear near a keyword, and how that changes ("transitory" giving way to "persistent"). | Medium |
 | Change-point detection | Dates where a series shifts level, found objectively with CUSUM or `ruptures`. Directly supports the project aim of locating shifts in language. | Medium |
 
@@ -174,6 +174,15 @@ Notes:
 - `ruptures` is a new dependency. Confirm before adding it.
 
 Suggested order: EWMA, z-score and confidence intervals together, then net tone, then co-occurrence and change points.
+
+### Built (2026-11-21)
+
+`metrics.py` writes `output/metrics.csv` on every run: one row per meeting, keyword and measure (frequency, vader, lm, stance, plus the document-level LM tone and stance index under keyword `(document)`), with columns `value, n, ewma, zscore, ci_low, ci_high`. It is the one table a front end reads; nothing downstream recomputes a metric.
+
+- EWMA: span 8 meetings (`EWMA_SPAN`, about a year). Meetings without mentions stay NaN but still age older values.
+- Z-score: baseline is the previous 16 meetings (`ZSCORE_WINDOW`), current meeting excluded, NaN under 8 baseline values or with zero spread.
+- Confidence intervals: 95% percentile bootstrap of the meeting's hit scores, 2,000 resamples, none under 3 hits. The seed is fixed per meeting, keyword and measure, so an interval does not move when the date range or keyword list changes. The table refuses to build if a meeting value is not the mean of its hits.
+- Dashboard: EWMA lines behind a Trend toggle (4-mtg avg, EWMA, Both), off by default so the existing view is unchanged. Z-scores and intervals are in the table only; they go on screen with the new front end (open decisions).
 
 ## 3. Dot plot quantification
 
@@ -284,5 +293,5 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 
 ## Open decisions
 
-- EWMA as a replacement for the rolling mean, or shown beside it.
+- Front end for the outputs (asked 2026-11-21): a clickable mockup built from real output first, then a choice between a static web app, Streamlit and Dash. Wanted: click a meeting to read its sentences, z-score heatmap, interval bands, configurable event shading.
 - New dependencies: `ruptures`, a Loughran-McDonald word list. Approved: uv, pytest (tests only), DuckDB.

@@ -29,6 +29,9 @@ Default keywords: uncertainty, inflation, employment, recession, tightening.
 - **Sentiment from a context window.** For every keyword hit, take 75 words either side, score with VADER, and average per meeting. Window size is the main tunable: too narrow loses meaning, too wide dilutes the signal.
 - **VADER.** Rule-based, no training or GPU, handles negation and intensifiers. Note it is tuned on social media and news style text, not central bank language, so a domain lexicon is recommended (see roadmap).
 - **Rolling average of 4 meetings** overlaid on raw series to show trend without hiding meeting-to-meeting variation.
+- **EWMA beside the 4-meeting average, not replacing it** (2026-11-21, the user's choice), so the two can be compared before either is dropped. Span 8 meetings (centre of mass 3.5 meetings back, about a year) rather than span 4 (same lag as the rolling mean, so nearly the same line) or a calendar half-life (meetings are not evenly spaced, and unscheduled meetings would count oddly). Gaps (no mentions) stay NaN but age older values; the dashboard bridges them in the EWMA line only.
+- **Z-score baseline in meetings** (16, about two years, current meeting excluded) rather than calendar years, since meetings are the unit everywhere else. NaN when the baseline has no spread, rather than infinite or a floored standard deviation.
+- **Percentile bootstrap intervals, minimum 3 hits.** Simple and assumption-light; a t interval would assume normal scores, which VADER's bounded, often zero scores are not. Below 3 hits there is nothing useful to resample. Seeds come from meeting, keyword and measure so intervals are stable across runs with different ranges.
 - **Recursive file search** with `os.walk` because the minutes sit in year or month subfolders.
 - **Empty-data guard** so a wrong path exits with a clear message instead of a crash.
 - **Plain English summary** printed after the dashboard, with a how-to for the sentiment score and a snapshot of the most recent meeting, chosen over on-chart annotations because the charts were already dense.
@@ -225,7 +228,21 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 
 `uv run fedspeak audit --stance` draws `data/eval/stance_sample.csv` once (seed 2026) and writes `output/audit/stance.html`. 158 clauses: 8 per keyword and decade (1990s to 2020s), except 6 for "recession" in the 1990s, which is every 1990s mention. 60 dev, 98 test, assigned within each stratum. Each clause is exactly the text the pipeline sends to the model; repeated clauses are kept once. The page is blind: no dates, source links or model output, items shuffled, opaque ids. Labels: hawkish, dovish, neutral or unclear. The sample is committed and reused on every later build, so it cannot drift if the corpus or matcher changes; labels go to `data/eval/stance_labels.csv`, also committed.
 
+### Section 2 metrics on the full corpus (2026-11-21)
+
+- 4,320 metric rows (frequency, VADER and LM for five keywords, plus document LM tone; stance absent until the model runs).
+- 823 of 1,350 VADER meeting points have an interval; the rest have under 3 hits. Median interval width is 0.36 on the -1 to +1 scale, so a single meeting's sentiment is much less certain than the chart line suggests. Small-n intervals are also too narrow (a bootstrap cannot see spread the sample lacks); read them with `n`.
+- Largest frequency z-scores: recession 2022-07-27 (12.4) and 2001-12-11 (8.5), tightening 2022-05-04 (8.3), employment 2010-08-10 (5.9), uncertainty 2025-03-19 (5.5). These match known episodes, a first sanity check.
+- Limitation: for sparse words the baseline spread is tiny, so one or two mentions give very large z-scores (recession at 12.4 from 2 hits). Treat z as a ranking of unusual meetings, not a probability. A count-based alternative (Poisson surprise) is possible if this misleads.
+
 ## Session log
+
+### 2026-11-21
+
+- Labelling approach still open; the user switched to section 2 metrics.
+- Decided: EWMA beside the 4-meeting average; metrics first, then a UI mockup from real output before choosing a framework.
+- Built `metrics.py`, `output/metrics.csv`, the dashboard Trend toggle and `tests/test_metrics.py`. numpy added as a direct dependency (already installed through pandas).
+- Tried and fixed: the first date-range test passed even with one shared random generator, because the shared test corpus gives every hit the same score. It now uses varied scores and fails against that mutation.
 
 ### 2026-11-20
 

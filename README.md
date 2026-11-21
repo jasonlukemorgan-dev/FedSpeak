@@ -58,7 +58,7 @@ Run tests with `uv run pytest`. Other commands:
 
 `output/hits.csv` lists every keyword hit with the exact text that was scored, so any number on the dashboard can be traced to its source sentences.
 
-Outputs: `fomc_analysis.csv`, `fomc_dashboard.html`, and a plain English summary printed to the console.
+Outputs: `fomc_analysis.csv`, `metrics.csv` (EWMA trend, trailing z-score and confidence interval per meeting, keyword and measure), `fomc_dashboard.html`, and a plain English summary printed to the console.
 
 ## Reading the sentiment score
 

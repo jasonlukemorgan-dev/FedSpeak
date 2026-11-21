@@ -27,5 +27,5 @@ See `docs/plan.md` for the detailed plan covering data verification, additional 
 
 ## 5. Public app
 
-- Streamlit front end: keyword text box, window slider, run button, charts update in place.
+- Front end beyond the Plotly dashboard (`docs/plan.md`, open decisions): mockup from real output first, then static web app, Streamlit or Dash. Streamlit idea: keyword text box, window slider, run button, charts update in place.
 - Host on Streamlit Community Cloud. Needs cached or downloadable text because the hosted app cannot see local files.
