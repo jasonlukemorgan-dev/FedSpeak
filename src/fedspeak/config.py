@@ -36,6 +36,13 @@ CI_MIN_HITS = 3           # fewer hits than this: no interval (NaN), the spread 
 BOOTSTRAP_SAMPLES = 2000
 BOOTSTRAP_SEED = 2026     # combined with meeting, keyword and measure, so intervals do not depend on the run's range
 
+# --- Events (data/events.csv: recessions, first hikes and cuts, one source per row) ---
+EVENTS_CSV = DATA_DIR / "events.csv"
+EVENT_BEFORE = 8          # event study window: meetings before the event (also the baseline for `change`)
+EVENT_AFTER = 8           # meetings after the event
+EVENT_MIN_BASELINE = 4    # baseline is NaN unless this many of the EVENT_BEFORE meetings have a value
+EVENT_PIN_SLACK_DAYS = 1  # a few two-day meetings are dated by their first day; see events.py
+
 # --- Stance model (optional: `uv sync --extra stance`, gated on Hugging Face, CC BY-NC 4.0) ---
 STANCE_MODEL = None                # "gtfintechlab/FOMC-RoBERTa" to score hawkish/dovish stance; None leaves it off
 STANCE_MODEL_REVISION = "1c0e40cc6f364fe60f92482ffa496f65647f4a34"  # pinned 2026-11-20 (main as of 2026-11-03); None follows the main branch
@@ -47,6 +54,7 @@ OUTPUT_DIR = PROJECT_ROOT / "output"
 OUTPUT_CSV = OUTPUT_DIR / "fomc_analysis.csv"      # one row per meeting
 HITS_CSV = OUTPUT_DIR / "hits.csv"                 # one row per keyword hit, with scored context
 METRICS_CSV = OUTPUT_DIR / "metrics.csv"           # one row per meeting, keyword and measure: value, EWMA, z-score, CI
+EVENT_STUDY_CSV = OUTPUT_DIR / "event_study.csv"   # one row per event, offset, keyword and measure
 DASHBOARD_HTML = OUTPUT_DIR / "fomc_dashboard.html"
 STANCE_CACHE = OUTPUT_DIR / "stance_cache.sqlite"  # model results keyed by (model, revision, text); safe to delete
 SNIPPETS_PER_KEYWORD = 3  # most sentiment-charged snippets printed per keyword after a run

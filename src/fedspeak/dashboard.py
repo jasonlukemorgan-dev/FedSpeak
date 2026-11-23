@@ -8,6 +8,7 @@ import plotly.graph_objects as go
 from plotly.subplots import make_subplots
 
 from fedspeak.config import DASHBOARD_HTML, DASHBOARD_SENTIMENT, TREND_WINDOW
+from fedspeak.events import load_events
 from fedspeak.metrics import pooled_trend
 
 MEASURES = {
@@ -18,7 +19,7 @@ MEASURES = {
 INDEX_COLOR = "#E9C46A"
 
 
-def build_dashboard(df, keywords, measure=DASHBOARD_SENTIMENT, show=True):
+def build_dashboard(df, keywords, measure=DASHBOARD_SENTIMENT, show=True, events=None):
     if measure not in MEASURES:
         raise ValueError(f"DASHBOARD_SENTIMENT must be one of {list(MEASURES)}, not {measure!r}")
     suffix, measure_label, missing_hint = MEASURES[measure]
@@ -145,14 +146,16 @@ def build_dashboard(df, keywords, measure=DASHBOARD_SENTIMENT, show=True):
 
     timeline_rows = [1, 2, 3] if with_index else [1, 2]
 
-    # Shade COVID recession (no annotation text, to keep charts clean)
-    for row in timeline_rows:
-        fig.add_vrect(
-            x0="2020-02-01", x1="2020-04-30",
-            fillcolor="rgba(255,100,100,0.1)",
-            line_width=0,
-            row=row, col=1
-        )
+    # Shade the recessions in data/events.csv (no annotation text, to keep charts clean)
+    events = load_events() if events is None else events
+    for _, ev in events[events["kind"] == "recession"].iterrows():
+        for row in timeline_rows:
+            fig.add_vrect(
+                x0=ev["date"], x1=ev["end_date"],
+                fillcolor="rgba(255,100,100,0.1)",
+                line_width=0,
+                row=row, col=1
+            )
 
     fig.update_layout(
         title=dict(

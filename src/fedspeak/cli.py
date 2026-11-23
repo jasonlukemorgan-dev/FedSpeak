@@ -20,13 +20,14 @@
 import argparse
 
 from fedspeak.config import (
-    END_DATE, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, METRICS_CSV, OUTPUT_CSV, SNIPPETS_PER_KEYWORD,
+    END_DATE, EVENT_STUDY_CSV, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, METRICS_CSV, OUTPUT_CSV, SNIPPETS_PER_KEYWORD,
     START_DATE, TEXT_DIR,
 )
 
 
 def run():
     from fedspeak.dashboard import build_dashboard
+    from fedspeak.events import event_study, load_events
     from fedspeak.metrics import compute_metrics
     from fedspeak.pipeline import process_minutes
     from fedspeak.report import export_snippets, print_summary
@@ -50,10 +51,15 @@ def run():
     print(f"Saved {len(hits)} keyword hits to {HITS_CSV}")
     metrics = compute_metrics(df, hits, KEYWORDS)
     metrics.to_csv(METRICS_CSV, index=False)
-    print(f"Saved {len(metrics)} metric rows (trend, z-score, confidence intervals) to {METRICS_CSV}\n")
+    print(f"Saved {len(metrics)} metric rows (trend, z-score, confidence intervals) to {METRICS_CSV}")
+    events = load_events()
+    study = event_study(metrics, events)
+    study.to_csv(EVENT_STUDY_CSV, index=False)
+    print(f"Saved {len(study)} event study rows ({study['event'].nunique()} of {len(events)} events in range) "
+          f"to {EVENT_STUDY_CSV}\n")
     print(df[["date"] + KEYWORDS + [f"{kw}_sentiment" for kw in KEYWORDS]].to_string(index=False))
 
-    build_dashboard(df, KEYWORDS)
+    build_dashboard(df, KEYWORDS, events=events)
     print_summary(df, KEYWORDS)
 
     # Most sentiment-charged snippets for every keyword, as a sanity check

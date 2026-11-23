@@ -37,16 +37,20 @@ Default keywords: uncertainty, inflation, employment, recession, tightening.
 - **Empty-data guard** so a wrong path exits with a clear message instead of a crash.
 - **Plain English summary** printed after the dashboard, with a how-to for the sentiment score and a snapshot of the most recent meeting, chosen over on-chart annotations because the charts were already dense.
 - **Annotations removed** from the COVID shading for the same reason.
+- **Episodes live in `data/events.csv`** (2026-11-22, the user's choice): the three NBER recessions plus the first hike and first cut of each cycle since 1993, 14 rows, one source per row. Recessions are shaded from the first day of the NBER peak month to the last day of the trough month. Market crises (LTCM, Lehman, taper tantrum, SVB) were left out: their dates are judgement calls.
+- **Event study aligned on meeting count, measured as change from each episode's own baseline** (2026-11-22, the user's choice): offsets -8 to +8 meetings from the first meeting on or after the event, and `change` = value minus the mean of the 8 meetings before (tone pooled over mentions, as the trend line). Meeting count matches every other window in the project; the per-episode baseline removes 30 years of drift so episodes share a zero. A baseline needs values in at least 4 of the 8 meetings, otherwise NaN.
+- **Pinning allows one day of slack** (2026-11-22): 8 two-day meetings before 2000 are dated in the manifest by their first day, because the Fed's own file name uses it (for example 19990629.htm for the June 29-30, 1999 meeting). Without slack the June 1999 hike, decided on the 30th, would pin to the August meeting. Renaming those files was not done: it touches the committed text and the date parser for little gain.
 - **Year labels** added to panels 1 and 2 so the timeframe is readable without hovering, then **spacing increased** (0.06 to 0.12, height 950 to 1100) after labels overlapped subplot titles.
 
 ## Dynamic behavior
 
-Changing `KEYWORDS` updates frequency, sentiment and all three chart panels on the next run. Two things are still hardcoded: the keyword passed to `export_snippets`, and the COVID shading dates. There is no UI, so changing keywords means editing the list and rerunning.
+Changing `KEYWORDS` updates frequency, sentiment and all three chart panels on the next run. Recession shading comes from `data/events.csv` (2026-11-22); nothing else in the charts is hardcoded to a period. There is no UI, so changing keywords means editing the list and rerunning.
 
 ## Known issues
 
 1. Fixed in version 6: snippets are printed for every keyword in `KEYWORDS`.
-2. Recession shading covers only Feb to Apr 2020. Other episodes (2022 inflation surge, rate hike cycles) are not marked. Consider a configurable list of events.
+2. Fixed 2026-11-22: recession shading comes from `data/events.csv`, which also holds the first hikes and cuts used by the event study.
+11. Eight meetings from 1995 to 1999 are dated by their first day, not their last (the Fed's file names), against the naming rule in CLAUDE.md. Harmless so far; the event study pins with one day of slack because of it.
 3. Fixed in version 6: sentiment is NaN when a keyword has no mentions, and the dashboard leaves gaps. Across 270 meetings this removed fake 0.000 "neutral" scores from 191 meetings for "recession", 59 for "tightening" and 13 for "uncertainty". The `_sentiment_n` column could still drive marker size or filtering.
 4. Fixed in version 6: the summary now describes the 4-meeting average as about six months.
 5. Partly fixed in version 6: a Fed word list adjusts VADER (see Fed vocabulary for VADER above). "tightening" and "accommodative" were deliberately left unscored, since their tone depends on context. Sentence constructions a word list cannot read remain.
@@ -237,7 +241,21 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - Pooled trend intervals (`trend_ci_low`, `trend_ci_high`, bootstrap of every hit in the 4-meeting window): 1,122 of 1,350 tone points have one, against 823 for single meetings. Median width 0.27 against 0.36 for VADER, 0.46 against 0.64 for LM.
 - Limitation: for sparse words the baseline spread is tiny, so one or two mentions give very large z-scores (recession at 12.4 from 2 hits). Treat z as a ranking of unusual meetings, not a probability. A count-based alternative (Poisson surprise) is possible if this misleads.
 
+### Event study on the full corpus (2026-11-22)
+
+- 3,808 rows in `output/event_study.csv`; all 14 events fall inside the corpus. Rate turns pin to their own meeting (lag 0, or -1 for June 1999). The January 2001 cut was decided on a conference call and pins to the 2001-01-31 meeting (28 days); the recessions pin 10 to 43 days after the NBER peak month starts (COVID to the 2020-03-15 unscheduled meeting).
+- Frequency has a clear shape. Around recessions "inflation" falls by 2.3 mentions per 1,000 words in meetings 0 to +2 and stays down. After first hikes "inflation" rises (+0.7, then +1.1 by +3 to +8) and "employment" falls (-0.7). After first cuts the reverse: "inflation" and "tightening" fall, "uncertainty" rises (+0.4 by +3 to +8).
+- Tone barely moves and episodes disagree. Most VADER changes are within 0.1 to 0.3 and switch sign between episodes of the same kind; "employment" tone drops about 0.14 around recessions, the most consistent result. With 3 to 6 episodes per kind, read the average as a description, not a test.
+- "recession" is too sparse before most events for a tone baseline: 19 percent of VADER and 15 percent of LM rows have none, and before first cuts no episode has one.
+
 ## Session log
+
+### 2026-11-22
+
+- Event study built (plan section 2): `data/events.csv`, `events.py`, `output/event_study.csv`, dashboard shading from the list, `tests/test_events.py` (16 tests), and an "Around events" panel in the mockup (thin line per episode, bold average, episode type picker, click an episode to open its meeting).
+- Decided: recessions plus first hikes and cuts; meeting-count alignment; change from each episode's pre-event baseline; CSV plus mockup view first, Plotly dashboard gets only the shading.
+- Found: 8 early meetings are dated by their first day (known issue 11); pinning takes one day of slack.
+- Mutation checks: pooling switched off fails the tone baseline test; slack removed fails both pinning tests.
 
 ### 2026-11-21
 

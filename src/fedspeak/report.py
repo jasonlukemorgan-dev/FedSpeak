@@ -37,7 +37,7 @@ appeared (x-axis) and the tone around it (y-axis). Dots
 clustering in the bottom-right mean: mentioned frequently
 AND in a negative context, which is often a sign of concern.
 
-The faint red shading marks the COVID recession (Feb-Apr 2020).
+The faint red shading marks NBER recessions (data/events.csv).
 """)
 
     print("SNAPSHOT: MOST RECENT MEETING")

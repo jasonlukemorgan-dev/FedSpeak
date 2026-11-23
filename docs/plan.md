@@ -185,7 +185,15 @@ Suggested order: EWMA, z-score and confidence intervals together, then net tone,
 - Confidence intervals: 95% percentile bootstrap of the meeting's hit scores, 2,000 resamples, none under 3 hits. The seed is fixed per meeting, keyword and measure, so an interval does not move when the date range or keyword list changes. The table refuses to build if a meeting value is not the mean of its hits.
 - Dashboard: the tone trend line is now pooled; no EWMA toggle. Z-scores and intervals are in the table only; they go on screen with the new front end (open decisions).
 
-Next (chosen 2026-11-21): a configurable list of episodes (recessions, first hikes and cuts; replaces the hardcoded COVID shading, known issue 1) and an event study view that lines episodes up at time zero, 8 meetings before to 8 after. Change points, vocabulary shift and lead/lag against economic data stay candidates after that.
+### Event study (built 2026-11-22)
+
+- `data/events.csv`: 14 episodes (3 NBER recessions, 5 first hikes, 6 first cuts since 1993), columns `date, end_date, kind, label, source, note`. `events.load_events` rejects unknown kinds, rows without a source, recessions without an end date and duplicate labels.
+- Pinning: the first meeting dated on or after the event date minus `EVENT_PIN_SLACK_DAYS` (1); events outside the analysed meetings are dropped. `pin_lag_days` records the gap.
+- `output/event_study.csv`: one row per event, offset (-`EVENT_BEFORE` to +`EVENT_AFTER`, 8 and 8), keyword and measure, with `value, n, baseline, baseline_meetings, change`. Baseline is the mean of the 8 meetings before (tone pooled over mentions), NaN under `EVENT_MIN_BASELINE` (4) values. Windows are cut short at the ends of the data.
+- Dashboard: recession shading comes from the list; no event study panel (that lives in the mockup until the front end is chosen).
+- Findings in `docs/context.md` (2026-11-22).
+
+Next candidates: change points, vocabulary shift, lead/lag against economic data, a count-based z-score for sparse words, and a check of whether event-study averages beat random placebo dates.
 
 ## 3. Dot plot quantification
 
