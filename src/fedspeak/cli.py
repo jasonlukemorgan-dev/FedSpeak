@@ -12,6 +12,7 @@
                            compare those labels with each scoring method
   fedspeak audit --stance  build output/audit/stance.html, the blind stance eval page
                            (draws data/eval/stance_sample.csv on first use, then reuses it)
+  fedspeak export          rebuild output/site (the static web page) from the last run's CSVs
   fedspeak verify [sources|context]
                            sources: compare PDF and HTML text for every meeting that has both
                            context: score every hit with a word window and with sentences
@@ -20,7 +21,8 @@
 import argparse
 
 from fedspeak.config import (
-    END_DATE, EVENT_STUDY_CSV, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, METRICS_CSV, OUTPUT_CSV, SNIPPETS_PER_KEYWORD,
+    END_DATE, EVENT_STUDY_CSV, FETCH_START_YEAR, HITS_CSV, KEYWORDS, MANIFEST_CSV, METRICS_CSV, OPEN_SITE, OUTPUT_CSV,
+    SNIPPETS_PER_KEYWORD,
     START_DATE, TEXT_DIR,
 )
 
@@ -28,6 +30,7 @@ from fedspeak.config import (
 def run():
     from fedspeak.dashboard import build_dashboard
     from fedspeak.events import event_study, load_events
+    from fedspeak.export import build_site_data, open_site, write_site
     from fedspeak.metrics import compute_metrics
     from fedspeak.pipeline import process_minutes
     from fedspeak.report import export_snippets, print_summary
@@ -59,7 +62,13 @@ def run():
           f"to {EVENT_STUDY_CSV}\n")
     print(df[["date"] + KEYWORDS + [f"{kw}_sentiment" for kw in KEYWORDS]].to_string(index=False))
 
-    build_dashboard(df, KEYWORDS, events=events)
+    # The Plotly dashboard is still written (a record of the project's earlier view) but no longer opens;
+    # the web page is the front end (decided 2026-11-23).
+    build_dashboard(df, KEYWORDS, events=events, show=False)
+    site = write_site(build_site_data(df, metrics, hits, events, study, KEYWORDS))
+    print(f"Web page written to {site / 'index.html'} (no server needed)")
+    if OPEN_SITE:
+        open_site(site)
     print_summary(df, KEYWORDS)
 
     # Most sentiment-charged snippets for every keyword, as a sanity check
@@ -89,6 +98,7 @@ def main(argv=None):
     aud.add_argument("--per-keyword", type=int, default=None, help="hits sampled per keyword (default 30)")
     aud.add_argument("--stance", action="store_true",
                      help="build output/audit/stance.html for the blind stance eval set (draws data/eval/stance_sample.csv once)")
+    sub.add_parser("export", help="rebuild output/site (the static web page) from the last run's CSVs")
     ver = sub.add_parser("verify", help="verification checks; results in output/verify/")
     ver.add_argument("check", nargs="?", default="sources", choices=["sources", "context"],
                      help="sources: PDF vs HTML text (default); context: window vs sentence scoring")
@@ -100,6 +110,10 @@ def main(argv=None):
         extract(force=args.force, dates={r.meeting_date for r in records})
     elif args.command == "extract":
         extract(force=args.force)
+    elif args.command == "export":
+        from fedspeak.export import export_site
+        site, data = export_site()
+        print(f"Web page for {len(data['meetings'])} meetings and {len(data['keywords'])} keywords: {site / 'index.html'}")
     elif args.command == "audit" and args.stance:
         from fedspeak.audit import STANCE_SAMPLE_CSV, build_stance_audit
         path, n = build_stance_audit()

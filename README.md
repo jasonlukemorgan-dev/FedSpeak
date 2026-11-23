@@ -52,13 +52,14 @@ uv run fedspeak
 
 Run tests with `uv run pytest`. Other commands:
 
+- `uv run fedspeak export` rebuilds the web page in `output/site/` from the last run's CSVs (every run also writes it).
 - `uv run fedspeak extract --force` rebuilds `data/text/` from the downloaded HTML.
 - `uv run fedspeak verify sources` compares PDF and HTML text; `uv run fedspeak verify context` compares word-window and sentence scoring.
 - `uv run fedspeak audit` builds `output/audit/audit.html` for hand-labelling a random sample of hits; `uv run fedspeak audit --labels <csv>` scores the methods against those labels.
 
 `output/hits.csv` lists every keyword hit with the exact text that was scored, so any number on the dashboard can be traced to its source sentences.
 
-Outputs: `fomc_analysis.csv`, `metrics.csv` (4-meeting trend, trailing z-score and confidence intervals per meeting, keyword and measure), `event_study.csv` (every keyword and measure from 8 meetings before to 8 after each episode in `data/events.csv`, as a change from the episode's own baseline), `fomc_dashboard.html`, and a plain English summary printed to the console.
+Outputs: `fomc_analysis.csv`, `metrics.csv` (4-meeting trend, trailing z-score and confidence intervals per meeting, keyword and measure), `event_study.csv` (every keyword and measure from 8 meetings before to 8 after each episode in `data/events.csv`, as a change from the episode's own baseline), `fomc_dashboard.html`, `site/` (the web page, opened in your browser after each run: `output/site/index.html`, no server needed; pick a keyword and measure, click any meeting to read its clauses), and a plain English summary printed to the console.
 
 ## Reading the sentiment score
 

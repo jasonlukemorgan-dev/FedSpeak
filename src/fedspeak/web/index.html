@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FedSpeak</title>
+<meta name="description" content="How the Federal Reserve talks, meeting by meeting: keyword frequency and tone in FOMC minutes.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="page">
+  <header class="masthead">
+    <div>
+      <div class="brand">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l5-6 4 4 8-10"></path><path d="M3 21h18"></path></svg>
+        <h1>FedSpeak</h1>
+      </div>
+      <p class="sub" id="tagline">How the Federal Reserve talks, meeting by meeting.</p>
+    </div>
+    <p class="mono sub" id="counts"></p>
+  </header>
+  <main id="app"><p class="state">Loading the minutes data…</p></main>
+</div>
+<!-- data.js is written by `fedspeak export` (and every `fedspeak` run); it sets window.FEDSPEAK_DATA. -->
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

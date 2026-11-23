@@ -40,6 +40,7 @@ Default keywords: uncertainty, inflation, employment, recession, tightening.
 - **Episodes live in `data/events.csv`** (2026-11-22, the user's choice): the three NBER recessions plus the first hike and first cut of each cycle since 1993, 14 rows, one source per row. Recessions are shaded from the first day of the NBER peak month to the last day of the trough month. Market crises (LTCM, Lehman, taper tantrum, SVB) were left out: their dates are judgement calls.
 - **Event study aligned on meeting count, measured as change from each episode's own baseline** (2026-11-22, the user's choice): offsets -8 to +8 meetings from the first meeting on or after the event, and `change` = value minus the mean of the 8 meetings before (tone pooled over mentions, as the trend line). Meeting count matches every other window in the project; the per-episode baseline removes 30 years of drift so episodes share a zero. A baseline needs values in at least 4 of the 8 meetings, otherwise NaN.
 - **Pinning allows one day of slack** (2026-11-22): 8 two-day meetings before 2000 are dated in the manifest by their first day, because the Fed's own file name uses it (for example 19990629.htm for the June 29-30, 1999 meeting). Without slack the June 1999 hike, decided on the 30th, would pin to the August meeting. Renaming those files was not done: it touches the committed text and the date parser for little gain.
+- **Static web page as the front end** (2026-11-23, the user's choice over Streamlit and Dash): `src/fedspeak/web/` holds a plain HTML, CSS and JavaScript port of the claude.ai mockup, no framework and no scripts from the network. `fedspeak export` (and every run) writes it with `data.js` to `output/site/`; the data loads as a script, not with fetch(), so `index.html` opens straight from disk. The page only draws: every number comes from `metrics.csv`, `hits.csv` and `event_study.csv`, and keywords, measures and event kinds all come from the data. Limit: a keyword not in `KEYWORDS` needs a local run and export; the page cannot run the pipeline. The Plotly dashboard stays for now.
 - **Year labels** added to panels 1 and 2 so the timeframe is readable without hovering, then **spacing increased** (0.06 to 0.12, height 950 to 1100) after labels overlapped subplot titles.
 
 ## Dynamic behavior
@@ -250,6 +251,14 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 
 ## Session log
 
+### 2026-11-23
+
+- Front end chosen: static web page (`src/fedspeak/web/`, `export.py`, `fedspeak export`, `output/site/`), ported from the mockup. New over the mockup: toggles for which event kinds are drawn on the timeline, measures listed from the run (stance shows as "not run" until it is), links that keep keyword, measure and meeting (`#k=...&m=...&d=...`), arrow keys on the timeline.
+- Sentence picker now keeps the most negative and most positive clauses on every tone measure (VADER and LM), not VADER only; data.js is 2.0 MB (mockup 1.4 MB).
+- Found while checking the page: the highlight took the first substring match, so "inflation" was marked inside "inflationary" when the real hit came later in the clause. Fixed by taking the position from the hit record (`words_left` in hits.csv, the hit's word index in the context), so the highlight is the matcher's own hit; a whole-word search is only the fallback when the column is missing (tests added). `web/` sits in the package (`src/fedspeak/web/`) to keep the root unchanged (REVIEW.md).
+- The run now opens the web page instead of the Plotly dashboard (user's choice after the dashboard popped up during a test run). The dashboard is still written to `output/fomc_dashboard.html` as a record of the project's earlier view. `OPEN_SITE = False` stops the page opening.
+- Checked: 16 new tests, a Node smoke test rendering every keyword, measure and event kind (110 renders, no NaN or undefined), screenshots at desktop and narrow widths in headless Edge.
+
 ### 2026-11-22
 
 - Event study built (plan section 2): `data/events.csv`, `events.py`, `output/event_study.csv`, dashboard shading from the list, `tests/test_events.py` (16 tests), and an "Around events" panel in the mockup (thin line per episode, bold average, episode type picker, click an episode to open its meeting).
@@ -292,6 +301,6 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 
 VADER measures lexical tone of the surrounding sentence, not the Fed's view or a market signal. A negative score around "inflation" can reflect description of a problem the Fed is addressing rather than concern about its own stance. Use `export_snippets` to read the text behind any pattern before drawing conclusions.
 
-## Deployment idea (not started)
+## Deployment (static page built 2026-11-23, not hosted)
 
-Streamlit app so a user can type keywords into a box and see charts update, hosted free on Streamlit Community Cloud with a public URL. Constraint: the hosted app cannot read local files, and the PDFs are large. Options are to download minutes from federalreserve.gov at runtime, or precompute text and ship a compact dataset. Caching the extracted text (issue 9) is a prerequisite.
+`output/site/` is a self-contained static site and could be hosted free on GitHub Pages (a workflow that runs `fedspeak` and publishes the folder, or a `gh-pages` branch). Not done: publishing is the user's call. Before hosting publicly, recheck the Loughran-McDonald terms, since the page shows LM scores (derived numbers, not the dictionary). The earlier Streamlit idea (type any keyword, charts update) was set aside with the choice of a static page.

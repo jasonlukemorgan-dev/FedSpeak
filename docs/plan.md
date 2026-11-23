@@ -183,14 +183,14 @@ Suggested order: EWMA, z-score and confidence intervals together, then net tone,
 - EWMA: span 8 meetings (`EWMA_SPAN`, about a year), in the table only. It tracked the 4-meeting average too closely to earn a place on the charts (context.md, 2026-11-21).
 - Z-score: baseline is the previous 16 meetings (`ZSCORE_WINDOW`), current meeting excluded, NaN under 8 baseline values or with zero spread.
 - Confidence intervals: 95% percentile bootstrap of the meeting's hit scores, 2,000 resamples, none under 3 hits. The seed is fixed per meeting, keyword and measure, so an interval does not move when the date range or keyword list changes. The table refuses to build if a meeting value is not the mean of its hits.
-- Dashboard: the tone trend line is now pooled; no EWMA toggle. Z-scores and intervals are in the table only; they go on screen with the new front end (open decisions).
+- Dashboard: the tone trend line is now pooled; no EWMA toggle. Z-scores and intervals are in the table only; they are on screen in the static page (`output/site/`, 2026-11-23).
 
 ### Event study (built 2026-11-22)
 
 - `data/events.csv`: 14 episodes (3 NBER recessions, 5 first hikes, 6 first cuts since 1993), columns `date, end_date, kind, label, source, note`. `events.load_events` rejects unknown kinds, rows without a source, recessions without an end date and duplicate labels.
 - Pinning: the first meeting dated on or after the event date minus `EVENT_PIN_SLACK_DAYS` (1); events outside the analysed meetings are dropped. `pin_lag_days` records the gap.
 - `output/event_study.csv`: one row per event, offset (-`EVENT_BEFORE` to +`EVENT_AFTER`, 8 and 8), keyword and measure, with `value, n, baseline, baseline_meetings, change`. Baseline is the mean of the 8 meetings before (tone pooled over mentions), NaN under `EVENT_MIN_BASELINE` (4) values. Windows are cut short at the ends of the data.
-- Dashboard: recession shading comes from the list; no event study panel (that lives in the mockup until the front end is chosen).
+- Dashboard: recession shading comes from the list; no event study panel; it is on the static page (`output/site/`, 2026-11-23).
 - Findings in `docs/context.md` (2026-11-22).
 
 Next candidates: change points, vocabulary shift, lead/lag against economic data, a count-based z-score for sparse words, and a check of whether event-study averages beat random placebo dates.
@@ -304,5 +304,5 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 
 ## Open decisions
 
-- Front end for the outputs (asked 2026-11-21): a clickable mockup built from real output first, then a choice between a static web app, Streamlit and Dash. Wanted: click a meeting to read its sentences, z-score heatmap, interval bands, configurable event shading.
+- Front end for the outputs: decided 2026-11-23, a static web page (`src/fedspeak/web/`, `fedspeak export`, `output/site/`) ported from the mockup. It has the wanted features: click a meeting to read its clauses, z-score heatmap, interval bands, event kinds toggled on the timeline. Hosting not decided.
 - New dependencies: `ruptures`, a Loughran-McDonald word list. Approved: uv, pytest (tests only), DuckDB.

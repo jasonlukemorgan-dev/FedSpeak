@@ -27,5 +27,6 @@ See `docs/plan.md` for the detailed plan covering data verification, additional 
 
 ## 5. Public app
 
-- Front end beyond the Plotly dashboard (`docs/plan.md`, open decisions): mockup from real output first, then static web app, Streamlit or Dash. Streamlit idea: keyword text box, window slider, run button, charts update in place.
-- Host on Streamlit Community Cloud. Needs cached or downloadable text because the hosted app cannot see local files.
+- Done 2026-11-23: static web page (`src/fedspeak/web/`, `fedspeak export`, `output/site/`), ported from the mockup.
+- Host the static page (GitHub Pages). Recheck the Loughran-McDonald terms first.
+- Retire the Plotly dashboard once the page covers it (the stance document index is not on the page yet).
