@@ -251,6 +251,30 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 
 ## Session log
 
+### 2026-11-24
+
+- Read "Advanced Deep Learning Techniques for Analyzing Earnings Call Transcripts" (arXiv 2503.01886, a course project). Weak evidence: labels are 2-day price moves, there is no majority-class baseline, and stop-words were stripped before transformers. Its useful point is the "sugar coating" problem: general sentiment models misread a specialist register, the same reason for the Fed word list and FOMC-RoBERTa.
+- FinBERT discussed as a later addition: technically a second classifier on the `stance.py` plumbing (clauses fit in 512 tokens, no fine-tuning). It measures tone, not stance, so its value is a contextual cross-check on VADER and LM (known issue 1). Score it with the audit labels when they exist; check the checkpoint licence first. Not decided or built.
+- Labelling brainstorm widened (open question from 2026-11-20). Nothing decided or built. Full list, 1 to 4 from 2026-11-20:
+  1. Rater calibration on the authors' held-out test split.
+  2. Several raters with agreement statistics; experts see only disagreements.
+  3. Model judges as extra raters and tie-breakers, not ground truth.
+  4. Document index against Treasury yield moves on minutes release days.
+  5. Expert survey (user's idea): Fed watchers label clauses as part of the research. Pitfalls: self-selected respondents, unverifiable expertise (use hidden gold items), fatigue (15 to 20 items each, overlapping assignments), hindsight if they recognise the era (keep the page blind), consent and no personal data in the public repo, differing ideas of "hawkish" (one-page guide plus the authors' Table 10), slow.
+  6. Other annotated central bank datasets (for example CentralBankRoBERTa, Pfeifer and Marohl; what each released and its licence still to check) as an independent answer key.
+  7. Ask the Trillion Dollar Words authors for raw rater disagreements, adjudication notes, a small review, or pointers to follow-up labelled sets.
+  8. Policy decision as a meeting-level label: does the document index lean hawkish before hikes and dovish before cuts? Uses the existing event pinning.
+  9. Dissents and their stated direction as weak meeting-level labels.
+  10. Section structure: staff outlook clauses describe rather than take a stance; many hawkish or dovish calls there mean the model reads topic, not stance.
+  11. Minimal pairs (CheckList-style behaviour tests): direction flips and negation should flip stance; changing the subject to "staff" or adding boilerplate should not. Needs logic, not expertise; also useful for VADER.
+  12. Pairwise or best-worst judgements ("which is more hawkish?") in place of absolute labels; more consistent for non-experts, scaled with Bradley-Terry or best-worst scaling. Shortens any survey.
+  13. Press and research-note characterisations of each minutes release ("hawkish minutes") as meeting-level expert labels. Store date, label and citation only, never their text.
+  14. Narrative history labels for a dozen well-known meetings (histories, memoirs, the Fed's own transcripts released after five years).
+  15. Label only where models disagree (FOMC-RoBERTa, Claude, possibly FinBERT); combine with 2 or 5.
+  16. Name the reader: accept agreement with the user as a trained reader, built through repeated rounds of 1 until agreement levels off, and say so in the docs.
+  17. Report a spread instead of a pass mark: show how far model, user labels, Claude and the market check disagree, as bootstrap intervals do for tone.
+  Assistant's shortlist: 11 and 8 first (no outside help needed), then 6 and 13 (outside expert judgement without a survey), the survey last, on disagreements only (15) and with pairwise questions (12). The plan section 4 pass mark depends on the choice.
+
 ### 2026-11-23
 
 - Front end chosen: static web page (`src/fedspeak/web/`, `export.py`, `fedspeak export`, `output/site/`), ported from the mockup. New over the mockup: toggles for which event kinds are drawn on the timeline, measures listed from the run (stance shows as "not run" until it is), links that keep keyword, measure and meeting (`#k=...&m=...&d=...`), arrow keys on the timeline.
