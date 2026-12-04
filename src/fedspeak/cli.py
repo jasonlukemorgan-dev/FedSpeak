@@ -13,6 +13,8 @@
   fedspeak audit --stance  build output/audit/stance.html, the blind stance eval page
                            (draws data/eval/stance_sample.csv on first use, then reuses it)
   fedspeak export          rebuild output/site (the static web page) from the last run's CSVs
+  fedspeak market [fetch]  fetch: download Treasury yields from FRED to data/market
+                           (no argument) release reaction table and step 1 of the yield test
   fedspeak verify [sources|context]
                            sources: compare PDF and HTML text for every meeting that has both
                            context: score every hit with a word window and with sentences
@@ -99,6 +101,9 @@ def main(argv=None):
     aud.add_argument("--stance", action="store_true",
                      help="build output/audit/stance.html for the blind stance eval set (draws data/eval/stance_sample.csv once)")
     sub.add_parser("export", help="rebuild output/site (the static web page) from the last run's CSVs")
+    mkt = sub.add_parser("market", help="Treasury yields around minutes releases (docs/plan.md section 5)")
+    mkt.add_argument("action", nargs="?", default="report", choices=["report", "fetch"],
+                     help="fetch: download yields from FRED to data/market; report: reaction table and step 1 (default)")
     ver = sub.add_parser("verify", help="verification checks; results in output/verify/")
     ver.add_argument("check", nargs="?", default="sources", choices=["sources", "context"],
                      help="sources: PDF vs HTML text (default); context: window vs sentence scoring")
@@ -114,6 +119,14 @@ def main(argv=None):
         from fedspeak.export import export_site
         site, data = export_site()
         print(f"Web page for {len(data['meetings'])} meetings and {len(data['keywords'])} keywords: {site / 'index.html'}")
+    elif args.command == "market" and args.action == "fetch":
+        from fedspeak.config import TREASURY_YIELDS_CSV
+        from fedspeak.market import fetch_yields
+        df = fetch_yields()
+        print(f"Saved {len(df)} days ({df['date'].min().date()} to {df['date'].max().date()}) to {TREASURY_YIELDS_CSV}")
+    elif args.command == "market":
+        from fedspeak.market import market_report
+        market_report()
     elif args.command == "audit" and args.stance:
         from fedspeak.audit import STANCE_SAMPLE_CSV, build_stance_audit
         path, n = build_stance_audit()

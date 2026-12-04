@@ -1,0 +1,203 @@
+"""Treasury yields and the minutes-release test (plan section 5). No network: downloads use a fake session."""
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from fedspeak.config import MANIFEST_CSV, TREASURY_YIELDS_CSV
+from fedspeak.market import (
+    align_to_trading_days, daily_changes, fetch_yields, load_yields, parse_fred_csv, release_dates,
+    release_reaction, volatility_test,
+)
+
+FRED_TEXT = """observation_date,DGS2,DGS10
+1992-12-31,4.50,6.70
+1993-01-04,4.52,6.71
+1993-01-05,,
+1993-01-06,4.49,6.68
+"""
+
+
+class FakeSession:
+    def __init__(self, text):
+        self.text, self.calls = text, []
+
+    def get(self, url, params=None, timeout=None):
+        self.calls.append((url, params))
+        return FakeResponse(self.text)
+
+
+class FakeResponse:
+    def __init__(self, text):
+        self.text = text
+
+    def raise_for_status(self):
+        pass
+
+
+# --- Download and parsing ---
+
+def test_parse_fred_csv_reads_blanks_as_missing():
+    df = parse_fred_csv(FRED_TEXT, ["DGS2", "DGS10"])
+    assert list(df.columns) == ["date", "DGS2", "DGS10"]
+    assert df["DGS2"].isna().sum() == 1
+    assert df.loc[df["date"] == "1993-01-06", "DGS10"].item() == 6.68
+
+
+def test_parse_fred_csv_accepts_the_older_date_header():
+    df = parse_fred_csv(FRED_TEXT.replace("observation_date", "DATE"), ["DGS2"])
+    assert list(df.columns) == ["date", "DGS2"]
+
+
+def test_parse_fred_csv_rejects_a_missing_series():
+    with pytest.raises(ValueError, match="DGS5"):
+        parse_fred_csv(FRED_TEXT, ["DGS2", "DGS5"])
+
+
+def test_fetch_yields_writes_the_file_from_the_start_date(tmp_path):
+    session = FakeSession(FRED_TEXT)
+    path = tmp_path / "market" / "yields.csv"
+    fetch_yields(["DGS2", "DGS10"], path=path, start="1993-01-01", session=session)
+    saved = load_yields(path)
+    assert saved["date"].min() == pd.Timestamp("1993-01-04")
+    assert len(saved) == 3
+    assert session.calls[0][1]["id"] == "DGS2,DGS10"
+
+
+# --- Daily changes ---
+
+def test_changes_skip_holidays_and_are_in_basis_points():
+    ch = daily_changes(parse_fred_csv(FRED_TEXT, ["DGS2", "DGS10"]), ["DGS2"])
+    # 1993-01-05 is blank: the 01-06 change is measured from 01-04.
+    assert list(ch["date"]) == [pd.Timestamp("1993-01-04"), pd.Timestamp("1993-01-06")]
+    assert list(ch["change_bp"]) == [2.0, -3.0]
+
+
+# --- Release dates ---
+
+def test_committed_manifest_gives_175_releases_on_distinct_non_meeting_days():
+    manifest = pd.read_csv(MANIFEST_CSV, parse_dates=["meeting_date", "release_date"])
+    rel = release_dates(manifest)
+    assert len(rel) >= 175
+    upto = rel[rel["meeting_date"] <= "2026-09-16"]
+    assert len(upto) == 175
+    assert upto["meeting_type"].value_counts().to_dict() == {"scheduled": 174, "unscheduled": 1}
+    assert rel["release_date"].is_unique
+    assert not rel["release_date"].isin(manifest["meeting_date"]).any()
+    assert rel["meeting_date"].min() == pd.Timestamp("2004-12-14")
+    assert (rel["release_date"] > rel["meeting_date"]).all()
+
+
+def test_release_dates_reject_a_release_before_its_meeting():
+    manifest = pd.DataFrame({"meeting_date": pd.to_datetime(["2005-02-02"]),
+                             "release_date": pd.to_datetime(["2005-01-01"]), "meeting_type": ["scheduled"]})
+    with pytest.raises(ValueError, match="before its meeting"):
+        release_dates(manifest)
+
+
+def test_align_moves_a_non_trading_day_to_the_next_one():
+    days = pd.to_datetime(["2025-07-03", "2025-07-07"])
+    out = align_to_trading_days(pd.to_datetime(["2025-07-03", "2025-07-04"]), days)
+    assert list(out["trading_date"]) == [pd.Timestamp("2025-07-03"), pd.Timestamp("2025-07-07")]
+    assert list(out["lag_days"]) == [0, 3]
+
+
+# --- Synthetic market for the tests below ---
+
+def synthetic(release_size=10.0, other_size=1.0, n_days=400, every=20, seed=0):
+    """Business days with alternating-sign changes; every 20th day from day 10 is a release."""
+    dates = pd.bdate_range("2005-01-03", periods=n_days)
+    rng = np.random.default_rng(seed)
+    change = other_size * rng.choice([-1.0, 1.0], n_days)
+    is_release = np.zeros(n_days, bool)
+    is_release[10::every] = True
+    change[is_release] = release_size * rng.choice([-1.0, 1.0], is_release.sum())
+    changes = pd.DataFrame({"series": "DGS2", "date": dates, "change_bp": change})
+    rel_dates = dates[is_release]
+    releases = pd.DataFrame({"meeting_date": rel_dates - pd.Timedelta(days=21), "release_date": rel_dates,
+                             "meeting_type": "scheduled"})
+    decisions = pd.DatetimeIndex(rel_dates - pd.Timedelta(days=21))
+    return changes, releases, decisions
+
+
+# --- Reaction table ---
+
+def test_release_reaction_counts_trading_days_and_marks_periods():
+    changes, releases, _ = synthetic(n_days=60)
+    table = release_reaction(changes, releases, offsets=2, dev_end="2005-02-28")
+    first = table[table["release_date"] == releases["release_date"].iloc[0]]
+    assert list(first["offset"]) == [-2, -1, 0, 1, 2]
+    day0 = first[first["offset"] == 0]
+    assert day0["date"].item() == releases["release_date"].iloc[0]
+    # Releases fall on Mondays here: offset -1 is the Friday before, not the Sunday.
+    assert day0["date"].item().day_of_week == 0
+    assert first.loc[first["offset"] == -1, "date"].item().day_of_week == 4
+    assert set(table["period"]) == {"dev", "holdout"}
+
+
+def test_release_reaction_cuts_windows_at_the_end_of_the_data():
+    changes, releases, _ = synthetic(n_days=52)   # last release on day 50, one day of data after it
+    table = release_reaction(changes, releases, offsets=3, dev_end="2030-01-01")
+    last = table[table["release_date"] == releases["release_date"].iloc[-1]]
+    assert last["offset"].max() == 1
+
+
+# --- Step 1: do release days move more? ---
+
+def test_volatility_test_finds_large_release_day_moves():
+    changes, releases, decisions = synthetic(release_size=10.0)
+    res = volatility_test(changes, releases, decisions, "DGS2", dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert res["mean_abs_release"] == 10.0
+    assert res["mean_abs_other"] == 1.0
+    assert res["p_value"] < 0.01
+
+
+def test_volatility_test_finds_nothing_when_release_days_are_ordinary():
+    changes, releases, decisions = synthetic(release_size=1.0)
+    res = volatility_test(changes, releases, decisions, "DGS2", dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert res["p_value"] > 0.5
+
+
+def test_volatility_test_leaves_decision_days_out_of_the_comparison():
+    changes, releases, decisions = synthetic(release_size=1.0)
+    # Make every decision day huge: if they leaked into the pool, release days would look calm.
+    on_decision = changes["date"].isin(decisions)
+    changes.loc[on_decision, "change_bp"] = 100.0
+    res = volatility_test(changes, releases, decisions, "DGS2", dev_end="2030-01-01", n_perm=500, seed=1)
+    assert res["mean_abs_other"] == 1.0
+
+
+def test_volatility_test_is_reproducible():
+    changes, releases, decisions = synthetic(release_size=2.0)
+    a = volatility_test(changes, releases, decisions, "DGS2", dev_end="2030-01-01", n_perm=500, seed=7)
+    b = volatility_test(changes, releases, decisions, "DGS2", dev_end="2030-01-01", n_perm=500, seed=7)
+    assert a == b
+
+
+def test_volatility_test_uses_only_the_chosen_period():
+    changes, releases, decisions = synthetic()
+    dev_end = releases["release_date"].iloc[4]
+    res = volatility_test(changes, releases, decisions, "DGS2", dev_end=dev_end, n_perm=100, seed=1)
+    assert res["n_release"] == 5
+    assert res["last_date"] <= dev_end
+
+
+def test_held_out_period_needs_to_be_asked_for_by_name():
+    changes, releases, decisions = synthetic()
+    dev_end = releases["release_date"].iloc[4]
+    with pytest.raises(ValueError, match="held-out"):
+        volatility_test(changes, releases, decisions, "DGS2", dev_end=dev_end, period="holdout")
+    res = volatility_test(changes, releases, decisions, "DGS2", dev_end=dev_end, period="holdout",
+                          allow_holdout=True, n_perm=100, seed=1)
+    assert res["n_release"] == len(releases) - 5
+
+
+# --- The committed yield file ---
+
+@pytest.mark.skipif(not TREASURY_YIELDS_CSV.exists(), reason="run `fedspeak market fetch` first")
+def test_every_release_in_the_sample_is_a_trading_day_with_a_2_year_yield():
+    manifest = pd.read_csv(MANIFEST_CSV, parse_dates=["meeting_date", "release_date"])
+    rel = release_dates(manifest)
+    ch = daily_changes(load_yields(), ["DGS2"])
+    covered = rel[rel["release_date"] <= ch["date"].max()]
+    assert covered["release_date"].isin(ch["date"]).all()

@@ -38,6 +38,7 @@ FedSpeak/
     metrics.py         pooled 4-meeting trend, trailing z-score, bootstrap CIs (EWMA in the table only); writes the tidy metrics table
     sentiment.py       sentence splitting and VADER score for each keyword hit
     lm.py              Loughran-McDonald measures per hit and per document (optional dictionary)
+    market.py          Treasury yields from FRED and the minutes-release test (`fedspeak market`, plan section 5)
     stance.py          hawkish/dovish stance from FOMC-RoBERTa per hit and per document (optional extra, cached)
     pipeline.py        reads data/text and runs counting and sentiment per meeting
     dashboard.py       Plotly dashboard
@@ -50,6 +51,7 @@ FedSpeak/
     lexicon/           fed_vader_overrides.csv: Fed adjustments to VADER, one reason per word (committed)
       external/        Loughran-McDonald Master Dictionary CSV (git-ignored: third-party terms, never commit)
     text/              cleaned minutes text from HTML, one file per meeting (committed)
+    market/            treasury_yields.csv: FRED daily 2- and 10-year yields (committed, `fedspeak market fetch`)
     eval/              stance_sample.csv (blind eval clauses) and stance_labels.csv (hand labels), committed
     raw/minutes/       html/ and pdf/ downloads (git-ignored, rebuilt by `fedspeak fetch`)
   docs/
@@ -61,7 +63,7 @@ FedSpeak/
 
 Current focus: section 1 (data verification) of `docs/plan.md`. Section 0 and 1.1 to 1.3 (text source, shared matcher, hit records) are done; 1.4 to 1.6 are done; `CONTEXT_MODE` defaults to "clause": the hit's sentence split at contrast words (decided 2026-11-09, after "sentence" on 2026-11-08; both without audit labels; the audit page is an optional later check). Section 1 remaining: an audit labelling pass when the user wants one. Fed word list, keyword self-exclusion, Loughran-McDonald and clause splitting (option b) are in. Next step chosen 2026-11-09: option (a), a hawkish/dovish stance model using the "Trillion Dollar Words" FOMC-RoBERTa (CC BY-NC 4.0), section 4 of `docs/plan.md`. Plumbing built 2026-11-12 (`stance.py`, CUDA torch as the `stance` extra, dashboard option and fourth panel), tested with a fake classifier, off by default. Access granted and revision pinned 2026-11-20; the blind eval sample is drawn; labels come before any corpus run, and how to label (calibration, several raters, market check) is an open question raised 2026-11-20. Document index follows the paper's filtered sentences. Section 2 metrics (option c) come after. Sentiment is NaN when a keyword has no mentions; code downstream must handle NaN. Section 2 first metrics done 2026-11-21 (`metrics.py`, `output/metrics.csv`; one pooled 4-meeting trend, EWMA kept in the table only). UI mockup built the same day as a private claude.ai canvas (liked: IBM Plex type, "no mentions" wording). Event study done 2026-11-22 (`events.py`, `data/events.csv`, `output/event_study.csv`, mockup panel; meeting-count alignment, change from each episode's pre-event baseline). Front end chosen and built 2026-11-23: static web page (`src/fedspeak/web/`, `export.py`, `output/site/`) ported from the mockup; not hosted. Add new modules (`dots.py`) when their work starts, not as empty files.
 
-Keep the hierarchy strict: source in `src/`, documentation in `docs/`, nothing loose at the root beyond the files listed above. Generated outputs go in `output/` (git-ignored): `fomc_analysis.csv`, `hits.csv`, `metrics.csv`, `event_study.csv`, `fomc_dashboard.html`, `site/`, `verify/`.
+Keep the hierarchy strict: source in `src/`, documentation in `docs/`, nothing loose at the root beyond the files listed above. Generated outputs go in `output/` (git-ignored): `fomc_analysis.csv`, `hits.csv`, `metrics.csv`, `event_study.csv`, `release_reaction.csv`, `fomc_dashboard.html`, `site/`, `verify/`.
 
 ## How it runs
 

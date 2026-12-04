@@ -302,6 +302,51 @@ A blind, hand-labeled set that measures the model on our own clauses before any 
 2. Claude baseline: yes. Claude labels the same 158 clauses in a Claude Code session after the user's labels are saved, so they cannot anchor them. Reported beside the model and the majority class.
 3. Document index: follow the paper. Only sentences holding a word from the Gorodnichenko et al. dictionary (paper Table 1, panels A1 and B1) count, in the numerator and the denominator. Done 2026-11-20 (`stance.in_paper_filter`, matching as in the authors' code).
 
+## 5. Minutes tone and Treasury yields (pre-registered 2026-12-04)
+
+Labelling option 4 in `docs/context.md` and the lead/lag item in section 2. Question: when the minutes come out, does the change in their tone move the 2-year Treasury yield that day? Everything in this section is fixed before any tone is compared with any yield. Commit it before step 2 runs.
+
+### Data
+
+- Yields: FRED `DGS2` (main) and `DGS10` (secondary), daily, percent, from the public CSV download (no API key). Written by `fedspeak market fetch` to `data/market/treasury_yields.csv` and committed (Board of Governors H.15 data, public domain). Holidays are blank and skipped: a change is measured from the previous trading day with a value.
+- Releases: `data/manifest.csv` release dates for meetings from 2004-12-14 on, the first minutes released before the next meeting. 175 releases (174 scheduled, 1 unscheduled), all on distinct days, none on a meeting day.
+- Outcome: the release-day change in basis points, close to close.
+- Signal: change in document Loughran-McDonald net tone (`doc_lm_tone`) from the previous release. The first release in the sample serves only as the baseline for the second.
+
+### Periods
+
+- Development: releases from 2005-01-01 to 2016-12-31. All choices are made here.
+- Held out: releases from 2017-01-01 on. Run once, after every choice is fixed, and reported whatever it shows. The code refuses the held-out period unless asked for it by name.
+
+### Steps and pass marks
+
+1. **Do release days move more?** Mean absolute 2-year change on release days against other trading days in the period, leaving out FOMC decision days (every manifest meeting date), which are a different event. One-sided permutation test: 10,000 random sets of non-release days of the same size, seed 2026. Pass: p < 0.05. A fail means the minutes carry little news at daily frequency; later steps still run, reported as unlikely to find anything.
+2. **Main test.** Release-day change = a + b x (tone change) + error, HC3 robust standard errors (computed in numpy, no new dependency). Prediction: b > 0, more optimistic minutes and yields rise. Pass: one-sided permutation p < 0.05 (tone changes shuffled across releases, 10,000 draws, seed 2026) in development, then the same sign with p < 0.10 in the held-out period.
+3. **Placebos.** The same regression on trading days -5 to -1 and +1 to +5 around each release. The tone is unknown before release, so an effect on days -5 to -1 as large as on day 0 means the result is not about the minutes.
+4. **Drift.** Cumulative change from day +1 to +5 on the tone change: the version a slower trader could act on. Rule: enter at the release-day close in the direction of the tone change, exit five trading days later, charged an assumed 0.5 bp per round trip (to be sourced before reporting). Reported whatever it shows.
+5. **Cross-check.** FRED yields against the Board's H.15 data download on every sample day. Pass: identical, or every difference listed.
+6. **Memo.** One page in `docs/context.md`: result, effect size in basis points per standard deviation of tone change, the caveats below.
+
+Secondary and exploratory, never the sole basis for a claim: the 10-year yield, and the tone of each keyword's mentions with a Holm correction across keywords.
+
+### What would prove it wrong
+
+- b <= 0 or p >= 0.05 in development: no effect at daily frequency, reported as such.
+- Held-out b of the opposite sign: the development result was noise.
+- A placebo on days -5 to -1 as strong as day 0.
+
+### Caveats to state
+
+- Minutes come out at 2 pm Eastern, so the close-to-close change includes everything else that happened that day.
+- Daily data cannot show a profit an intraday trader could capture.
+- About 95 development releases and 80 held-out: small samples, wide intervals.
+
+### Decisions (2026-12-04)
+
+1. Yield data committed under `data/market/`.
+2. Signal: LM document tone. The stance index is a possible second pass after stance labels exist; running it earlier would break "labels first".
+3. A control for economic data releases on the same day (needs a FRED API key in an environment variable, never committed) waits until the first results.
+
 ## Open decisions
 
 - Front end for the outputs: decided 2026-11-23, a static web page (`src/fedspeak/web/`, `fedspeak export`, `output/site/`) ported from the mockup. It has the wanted features: click a meeting to read its clauses, z-score heatmap, interval bands, event kinds toggled on the timeline. Hosting not decided.

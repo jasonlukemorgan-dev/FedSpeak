@@ -251,6 +251,15 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 
 ## Session log
 
+### 2026-12-04
+
+- Yield test planned and pre-registered (`docs/plan.md` section 5): does the change in document LM tone between minutes releases move the 2-year Treasury yield on release day? Development period releases 2005 to 2016, held out from 2017. This is labelling option 4 and the lead/lag item of section 2.
+- FRED's public CSV stalled for requests sent with the project's User-Agent and answered requests' own default, so `market.fetch_yields` uses a plain session.
+- Step 1 result (development, 96 releases, 2,811 other trading days, FOMC decision days left out, 10,000 permutations, seed 2026):
+  - 2-year: mean absolute change 3.69 bp on release days against 3.05 bp on other days (ratio 1.21, medians 3.0 against 2.0), permutation p = 0.053. **Fails the pre-registered pass mark of p < 0.05, narrowly.** Left as a fail; the mark is not moved.
+  - 10-year: 4.39 against 4.33 bp, p = 0.44. No sign of extra movement.
+  - Reading: the minutes carry at most modest news for the 2-year yield at daily frequency, and none visible for the 10-year. Close-to-close changes mix in the whole day's news, which dilutes a 2 pm release. Steps 2 to 4 still run as planned, reported as unlikely to find a strong effect.
+
 ### 2026-11-24
 
 - Read "Advanced Deep Learning Techniques for Analyzing Earnings Call Transcripts" (arXiv 2503.01886, a course project). Weak evidence: labels are 2-day price moves, there is no majority-class baseline, and stop-words were stripped before transformers. Its useful point is the "sugar coating" problem: general sentiment models misread a specialist register, the same reason for the Fed word list and FOMC-RoBERTa.

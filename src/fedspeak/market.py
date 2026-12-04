@@ -1,0 +1,203 @@
+"""Treasury yields around minutes releases: the market test pre-registered in `docs/plan.md` section 5.
+
+Yields come from FRED's public CSV download (no API key) and are committed to `data/market/`.
+Changes are in basis points, close to close, measured from the previous trading day with a value
+(FRED leaves holidays blank). Offsets count trading days, not calendar days.
+
+Periods: releases up to `YIELD_TEST_DEV_END` are the development period, where every choice is made.
+Later releases are held out and run once at the end; functions refuse them unless asked by name.
+"""
+
+from io import StringIO
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+
+from fedspeak.config import (
+    FETCH_START_YEAR, MANIFEST_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TREASURY_YIELDS_CSV,
+    YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
+)
+
+FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+PERIODS = ("dev", "holdout")
+
+
+# --- Download ---
+
+def parse_fred_csv(text, series):
+    """FRED graph CSV to columns `date` plus one per series; blanks and "." become NaN."""
+    df = pd.read_csv(StringIO(text))
+    date_col = next((c for c in ("observation_date", "DATE") if c in df.columns), None)
+    if date_col is None:
+        raise ValueError(f"no date column in FRED download: {list(df.columns)}")
+    missing = [s for s in series if s not in df.columns]
+    if missing:
+        raise ValueError(f"series not in FRED download: {missing}")
+    out = df[[date_col] + list(series)].rename(columns={date_col: "date"})
+    out["date"] = pd.to_datetime(out["date"])
+    for s in series:
+        out[s] = pd.to_numeric(out[s], errors="coerce")
+    return out
+
+
+def fetch_yields(series=YIELD_SERIES, path=TREASURY_YIELDS_CSV, start=f"{FETCH_START_YEAR}-01-01", session=None):
+    """Download daily yields from FRED and write them to `path` from `start` on."""
+    if session is None:
+        # Plain session with requests' own User-Agent: FRED stalled requests carrying the
+        # project's federalreserve.gov User-Agent (2026-12-04), and answered the library default.
+        import requests
+        from requests.adapters import HTTPAdapter
+        from urllib3.util.retry import Retry
+        session = requests.Session()
+        retry = Retry(total=3, backoff_factor=2, status_forcelist=[429, 500, 502, 503, 504])
+        session.mount("https://", HTTPAdapter(max_retries=retry))
+    resp = session.get(FRED_CSV_URL, params={"id": ",".join(series), "cosd": start}, timeout=30)
+    resp.raise_for_status()
+    df = parse_fred_csv(resp.text, series)
+    df = df[df["date"] >= pd.Timestamp(start)].reset_index(drop=True)
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    df.to_csv(path, index=False, date_format="%Y-%m-%d")
+    return df
+
+
+def load_yields(path=TREASURY_YIELDS_CSV):
+    return pd.read_csv(path, parse_dates=["date"])
+
+
+# --- Changes and release dates ---
+
+def daily_changes(yields, series=YIELD_SERIES):
+    """Long table `series, date, level, change_bp`, one row per trading day with a value."""
+    parts = []
+    for s in series:
+        lv = yields[["date", s]].dropna().sort_values("date")
+        part = pd.DataFrame({"series": s, "date": lv["date"].to_numpy(), "level": lv[s].to_numpy()})
+        part["change_bp"] = (part["level"].diff() * 100).round(6)
+        parts.append(part.iloc[1:])
+    return pd.concat(parts, ignore_index=True)
+
+
+def release_dates(manifest, first_meeting=YIELD_TEST_FIRST_MEETING):
+    """Minutes releases in the test sample, one row per release, sorted by release date."""
+    rel = manifest.loc[manifest["meeting_date"] >= pd.Timestamp(first_meeting),
+                       ["meeting_date", "release_date", "meeting_type"]]
+    if rel["release_date"].isna().any():
+        raise ValueError(f"meetings without a release date: {list(rel.loc[rel['release_date'].isna(), 'meeting_date'])}")
+    early = rel[rel["release_date"] <= rel["meeting_date"]]
+    if len(early):
+        raise ValueError(f"release on or before its meeting: {list(early['meeting_date'].dt.date)}")
+    if not rel["release_date"].is_unique:
+        raise ValueError("two meetings share a release date; the release-day test needs one release per day")
+    return rel.sort_values("release_date").reset_index(drop=True)
+
+
+def align_to_trading_days(dates, trading_days):
+    """Each date moved to the first trading day on or after it (NaT past the end of the data)."""
+    days = pd.DatetimeIndex(sorted(trading_days))
+    dates = pd.DatetimeIndex(dates)
+    pos = days.searchsorted(dates, side="left")
+    trading = pd.DatetimeIndex([days[p] if p < len(days) else pd.NaT for p in pos])
+    return pd.DataFrame({"date": dates, "trading_date": trading,
+                         "lag_days": (trading - dates).days})
+
+
+def _period(release_date, dev_end):
+    return np.where(pd.DatetimeIndex(release_date) <= pd.Timestamp(dev_end), "dev", "holdout")
+
+
+# --- Reaction table ---
+
+def release_reaction(changes, releases, offsets=YIELD_OFFSETS, dev_end=YIELD_TEST_DEV_END):
+    """One row per release, series and trading-day offset (-offsets to +offsets), cut at the ends of the data."""
+    rows = []
+    for s, ch in changes.groupby("series", sort=False):
+        ch = ch.sort_values("date").reset_index(drop=True)
+        aligned = align_to_trading_days(releases["release_date"], ch["date"])
+        for rel, trading in zip(releases.itertuples(index=False), aligned["trading_date"]):
+            if pd.isna(trading):
+                continue
+            i = ch.index[ch["date"] == trading][0]
+            for o in range(-offsets, offsets + 1):
+                if 0 <= i + o < len(ch):
+                    rows.append((rel.meeting_date, rel.release_date, s, o, ch.at[i + o, "date"], ch.at[i + o, "change_bp"]))
+    table = pd.DataFrame(rows, columns=["meeting_date", "release_date", "series", "offset", "date", "change_bp"])
+    table["period"] = _period(table["release_date"], dev_end)
+    return table
+
+
+# --- Step 1: do release days move more? ---
+
+def volatility_test(changes, releases, decisions, series, dev_end=YIELD_TEST_DEV_END, period="dev",
+                    allow_holdout=False, n_perm=PERMUTATIONS, seed=PERMUTATION_SEED):
+    """Mean absolute change on release days against random sets of other days (decision days left out).
+
+    One-sided permutation p-value: the share of `n_perm` random same-size sets of non-release,
+    non-decision trading days in the period whose mean absolute change is at least the release days'.
+    """
+    if period not in PERIODS:
+        raise ValueError(f"period must be one of {PERIODS}")
+    if period == "holdout" and not allow_holdout:
+        raise ValueError("the held-out period runs once, after every choice is fixed: pass allow_holdout=True")
+    dev_end = pd.Timestamp(dev_end)
+    ch = changes[changes["series"] == series].sort_values("date")
+    rel = releases[_period(releases["release_date"], dev_end) == period]
+    aligned = align_to_trading_days(rel["release_date"], ch["date"])["trading_date"].dropna()
+
+    if period == "dev":
+        start, end = aligned.min(), dev_end
+    else:
+        start, end = dev_end + pd.Timedelta(days=1), ch["date"].max()
+    in_period = ch[(ch["date"] >= start) & (ch["date"] <= end)]
+    is_release = in_period["date"].isin(aligned)
+    is_decision = in_period["date"].isin(pd.DatetimeIndex(decisions))
+    release_abs = in_period.loc[is_release, "change_bp"].abs().to_numpy()
+    pool_abs = in_period.loc[~is_release & ~is_decision, "change_bp"].abs().to_numpy()
+
+    observed = release_abs.mean()
+    rng = np.random.default_rng(seed)
+    draws = np.array([rng.choice(pool_abs, size=len(release_abs), replace=False).mean() for _ in range(n_perm)])
+    return {
+        "series": series,
+        "period": period,
+        "first_date": in_period["date"].min(),
+        "last_date": in_period["date"].max(),
+        "n_release": int(len(release_abs)),
+        "n_other": int(len(pool_abs)),
+        "mean_abs_release": float(observed),
+        "mean_abs_other": float(pool_abs.mean()),
+        "ratio": float(observed / pool_abs.mean()),
+        "median_abs_release": float(np.median(release_abs)),
+        "median_abs_other": float(np.median(pool_abs)),
+        "p_value": float((1 + (draws >= observed).sum()) / (n_perm + 1)),
+    }
+
+
+# --- Command line report ---
+
+def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, out_csv=RELEASE_REACTION_CSV):
+    """Write the reaction table and print step 1 for the development period."""
+    manifest = pd.read_csv(manifest_path, parse_dates=["meeting_date", "release_date"])
+    releases = release_dates(manifest)
+    changes = daily_changes(load_yields(yields_path))
+    table = release_reaction(changes, releases)
+    Path(out_csv).parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out_csv, index=False)
+
+    late = align_to_trading_days(releases["release_date"], changes.loc[changes["series"] == YIELD_SERIES[0], "date"])
+    moved = late[late["lag_days"] > 0]
+    print(f"{len(releases)} releases from the {YIELD_TEST_FIRST_MEETING} meeting on; "
+          f"{(_period(releases['release_date'], YIELD_TEST_DEV_END) == 'dev').sum()} in development "
+          f"(to {YIELD_TEST_DEV_END}), the rest held out.")
+    if len(moved):
+        print(f"Releases moved to the next trading day: {list(moved['date'].dt.date)}")
+    print(f"Saved {len(table)} rows to {out_csv}\n")
+    print("Step 1, development period: mean absolute daily change (bp), release days against other days "
+          "(FOMC decision days left out)")
+    for s in YIELD_SERIES:
+        r = volatility_test(changes, releases, manifest["meeting_date"], s)
+        print(f"  {s}: release {r['mean_abs_release']:.2f} (n={r['n_release']}), other {r['mean_abs_other']:.2f} "
+              f"(n={r['n_other']}), ratio {r['ratio']:.2f}, medians {r['median_abs_release']:.1f} vs "
+              f"{r['median_abs_other']:.1f}, permutation p = {r['p_value']:.4f}")
+    return table
