@@ -257,6 +257,7 @@ One line every time a pre-registered step runs on the real data, so the number o
 |---|---|---|---|---|
 | 2026-12-04 | 1: release-day volatility | development | 2-year p = 0.053, fail; 10-year p = 0.44 | first run |
 | 2026-12-04 | 2: tone change against release-day change | development | 2-year b = -0.22, p = 0.52, fail; 10-year b = +0.95, p = 0.41 | step 2 code added; nothing in step 1 or the data changed |
+| 2026-12-04 | 3: placebo days -5 to +5 | development | no pre-release day flagged (2-year: smallest pre-release p = 0.20, day -2); day +5 p = 0.002 (2-year) and 0.005 (10-year), unplanned | step 3 code added; flag rule written into the plan before the run; steps 1 and 2 and the data unchanged (same numbers) |
 
 ## Session log
 
@@ -273,6 +274,12 @@ One line every time a pre-registered step runs on the real data, so the number o
   - 10-year (secondary): b = +0.95 (se 3.62), +0.13 bp per SD, p = 0.41. Nothing.
   - Reading: the change in document LM tone does not predict the release-day yield change. With step 1 near the line, release days move a little more than other days, but not in the direction LM tone points. Likely reasons, not tested: LM net tone measures positive against negative words, not hawkish against dovish, so it may be the wrong signal for rates (the stance index is the natural second pass, after labels); and close-to-close changes dilute a 2 pm release.
   - The held-out period has not been run. Plan: it runs once after steps 3 to 5, reported whatever it shows, though a development fail already settles the main question.
+- Step 3 result (development, 95 tone changes per day, same regression and permutations as step 2 on each trading day from -5 to +5). Before the run, the plan's "as strong as day 0" was made precise: a pre-release day with p < 0.05, p no larger than day 0's and an effect per SD at least day 0's in size.
+  - Pre-release days: nothing. 2-year p from 0.20 (day -2, +0.37 bp per SD) to 0.82; 10-year smallest p 0.088 (day -2). No day flagged. With day 0 already a fail, the placebo has no result to undo; it confirms that nothing in the tone change is anticipated by the market either.
+  - Days +1 to +4: nothing (2-year p 0.31 to 0.67).
+  - **Day +5, unplanned:** 2-year b = +9.95 (HC3 se 2.87), +1.37 bp per SD, p = 0.0016; 10-year b = +10.05 (se 3.53), +1.38 bp per SD, p = 0.0049. Right sign, and the 2-year p would survive a Bonferroni correction across the ten placebo days (0.005).
+  - Checks on day +5 (exploratory, run once after seeing it, not committed code): rank correlation 0.33; the slope stays positive dropping the 1, 3 and 5 most influential releases (b 9.7, 7.8, 6.0; t 3.0, 2.6, 2.2); no day +5 falls on an FOMC decision day; mostly Wednesdays (62 of 95). It is all in 2005 to 2010 (47 releases, b = +18.2, t 4.3) and absent in 2011 to 2016 (48 releases, b = -1.6, t -0.7), when the 2-year yield sat near the zero bound. Several of the largest points are crisis dates (2007-02-28, 2007-07-26, 2007-11-28).
+  - Reading: one day out of ten, no story for why the fifth day and not the first to fourth, and confined to one half of the sample. Treat it as a lead, not a finding. Step 4's pre-registered drift (days +1 to +5 cumulative) will include it, so step 4 should be read with this in mind. If it is to count, it must be written down as a held-out prediction before the held-out period runs; whether to do that is open.
 
 ### 2026-11-24
 

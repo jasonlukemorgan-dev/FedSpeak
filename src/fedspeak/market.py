@@ -232,11 +232,31 @@ def tone_test(reaction, tones, series, offset=0, dev_end=YIELD_TEST_DEV_END, per
     }
 
 
+# --- Step 3: placebo days around the release ---
+
+def placebo_table(reaction, tones, series, offsets=YIELD_OFFSETS, dev_end=YIELD_TEST_DEV_END, period="dev",
+                  allow_holdout=False, n_perm=PERMUTATIONS, seed=PERMUTATION_SEED, alpha=0.05):
+    """Step 2's regression on every trading day from -offsets to +offsets, day 0 included for comparison.
+
+    The tone is unknown before the release, so a pre-release day is flagged as strong as day 0 when its
+    p-value is below `alpha` and no larger than day 0's, and its effect per SD is at least day 0's in size.
+    Days after the release are reported but never flagged: a late reaction is still about the minutes.
+    """
+    table = pd.DataFrame([tone_test(reaction, tones, series, offset=o, dev_end=dev_end, period=period,
+                                    allow_holdout=allow_holdout, n_perm=n_perm, seed=seed)
+                          for o in range(-offsets, offsets + 1)])
+    day0 = table.loc[table["offset"] == 0].iloc[0]
+    table["as_strong_as_day0"] = ((table["offset"] < 0) & (table["p_value"] < alpha)
+                                  & (table["p_value"] <= day0["p_value"])
+                                  & (table["bp_per_sd"].abs() >= abs(day0["bp_per_sd"])))
+    return table
+
+
 # --- Command line report ---
 
 def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, out_csv=RELEASE_REACTION_CSV,
                   analysis_csv=OUTPUT_CSV):
-    """Write the reaction table and print steps 1 and 2 for the development period (never the held-out one)."""
+    """Write the reaction table and print steps 1 to 3 for the development period (never the held-out one)."""
     manifest = pd.read_csv(manifest_path, parse_dates=["meeting_date", "release_date"])
     releases = release_dates(manifest)
     changes = daily_changes(load_yields(yields_path))
@@ -271,4 +291,12 @@ def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, o
         print(f"  {s}: b = {r['b']:+.2f} bp per unit of tone (HC3 se {r['se_b']:.2f}, t {r['t_b']:+.2f}), "
               f"n={r['n']}, R2 {r['r2']:.3f}; {r['bp_per_sd']:+.2f} bp per SD of tone change "
               f"({r['sd_tone_change']:.3f}); permutation p = {r['p_value']:.4f}")
+
+    print(f"\nStep 3, development period: the step 2 regression on each trading day from -{YIELD_OFFSETS} to "
+          f"+{YIELD_OFFSETS}; * marks a pre-release day as strong as day 0")
+    for s in YIELD_SERIES:
+        print(f"  {s}:")
+        for _, r in placebo_table(table, tones, s).iterrows():
+            print(f"    day {r['offset']:+d}: b = {r['b']:+6.2f} (se {r['se_b']:.2f}), {r['bp_per_sd']:+.2f} bp per SD, "
+                  f"n={r['n']}, p = {r['p_value']:.4f}{' *' if r['as_strong_as_day0'] else ''}")
     return table

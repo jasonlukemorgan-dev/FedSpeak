@@ -6,8 +6,8 @@ import pytest
 
 from fedspeak.config import MANIFEST_CSV, TREASURY_YIELDS_CSV
 from fedspeak.market import (
-    align_to_trading_days, daily_changes, fetch_yields, load_yields, ols_hc3, parse_fred_csv, release_dates,
-    release_reaction, tone_changes, tone_test, volatility_test,
+    align_to_trading_days, daily_changes, fetch_yields, load_yields, ols_hc3, parse_fred_csv, placebo_table,
+    release_dates, release_reaction, tone_changes, tone_test, volatility_test,
 )
 
 FRED_TEXT = """observation_date,DGS2,DGS10
@@ -298,3 +298,56 @@ def test_tone_test_needs_the_held_out_period_by_name():
                      n_perm=100, seed=1)
     assert dev["n"] == 41
     assert held["n"] == len(tones) - 41
+
+
+def plant(reaction, tones, offset, slope, seed=5):
+    """Overwrite the DGS2 change on trading day `offset` with `slope` x tone change plus small noise."""
+    out = reaction.copy()
+    rng = np.random.default_rng(seed)
+    rows = (out["series"] == "DGS2") & (out["offset"] == offset)
+    tone = out.loc[rows, ["release_date"]].merge(tones[["release_date", "tone_change"]], on="release_date", how="left")
+    out.loc[rows, "change_bp"] = slope * tone["tone_change"].to_numpy() + rng.normal(0, 0.1, rows.sum())
+    return out
+
+
+def test_placebo_table_runs_step_2_on_every_day_around_the_release():
+    reaction, tones = tone_market(slope=5.0)
+    table = placebo_table(reaction, tones, "DGS2", offsets=2, dev_end="2030-01-01", n_perm=500, seed=1)
+    assert list(table["offset"]) == [-2, -1, 0, 1, 2]
+    day0 = tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=500, seed=1)
+    assert table.loc[table["offset"] == 0, "b"].item() == pytest.approx(day0["b"])
+    assert table.loc[table["offset"] == 0, "p_value"].item() == pytest.approx(day0["p_value"])
+
+
+def test_placebo_flags_nothing_when_only_day_0_moves():
+    reaction, tones = tone_market(slope=5.0)
+    table = placebo_table(reaction, tones, "DGS2", offsets=2, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert not table["as_strong_as_day0"].any()
+
+
+def test_placebo_flags_a_pre_release_day_as_strong_as_day_0():
+    reaction, tones = tone_market(slope=5.0)
+    reaction = plant(reaction, tones, offset=-1, slope=8.0)
+    table = placebo_table(reaction, tones, "DGS2", offsets=2, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert table.set_index("offset")["as_strong_as_day0"].to_dict() == {-2: False, -1: True, 0: False, 1: False, 2: False}
+
+
+def test_placebo_never_flags_a_day_after_the_release():
+    reaction, tones = tone_market(slope=5.0)
+    reaction = plant(reaction, tones, offset=1, slope=8.0)
+    table = placebo_table(reaction, tones, "DGS2", offsets=2, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert table.loc[table["offset"] == 1, "p_value"].item() < 0.01
+    assert not table["as_strong_as_day0"].any()
+
+
+def test_placebo_needs_a_significant_pre_release_day():
+    reaction, tones = tone_market(slope=0.0)
+    reaction = plant(reaction, tones, offset=-1, slope=0.0)
+    table = placebo_table(reaction, tones, "DGS2", offsets=2, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert not table["as_strong_as_day0"].any()
+
+
+def test_placebo_needs_the_held_out_period_by_name():
+    reaction, tones = tone_market(slope=5.0)
+    with pytest.raises(ValueError, match="allow_holdout"):
+        placebo_table(reaction, tones, "DGS2", offsets=1, dev_end="2005-06-30", period="holdout", n_perm=100)
