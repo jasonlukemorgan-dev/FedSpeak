@@ -356,6 +356,7 @@ Step 3 found an unplanned effect on the fifth trading day after the release in d
 1. Yield data committed under `data/market/`.
 2. Signal: LM document tone. The stance index is a possible second pass after stance labels exist; running it earlier would break "labels first".
 3. A control for economic data releases on the same day (needs a FRED API key in an environment variable, never committed) waits until the first results.
+4. Added 2026-12-05, after the held-out run, for consideration in a second pass (not part of this test, which is closed): the 5-year yield and fed funds futures as outcomes. The 5-year (FRED `DGS5`, the same H.15 source) sits between the 2-year's policy path and the 10-year's longer-run terms. Fed funds futures read expected policy most directly, but they are not on FRED: a data source has to be chosen, and exchange data may have terms that keep it out of this public repo (check before committing any file). Either would need a new pre-registration with its own pass marks, development and held-out periods; neither may be read as a rescue of the LM tone result.
 
 ## Open decisions
 
