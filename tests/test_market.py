@@ -6,8 +6,8 @@ import pytest
 
 from fedspeak.config import MANIFEST_CSV, TREASURY_YIELDS_CSV
 from fedspeak.market import (
-    align_to_trading_days, daily_changes, fetch_yields, load_yields, ols_hc3, parse_fred_csv, placebo_table,
-    release_dates, release_reaction, tone_changes, tone_test, volatility_test,
+    align_to_trading_days, daily_changes, drift_changes, drift_test, fetch_yields, load_yields, ols_hc3, parse_fred_csv, placebo_table,
+    release_dates, release_reaction, tone_changes, tone_test, trade_rule, volatility_test,
 )
 
 FRED_TEXT = """observation_date,DGS2,DGS10
@@ -351,3 +351,55 @@ def test_placebo_needs_the_held_out_period_by_name():
     reaction, tones = tone_market(slope=5.0)
     with pytest.raises(ValueError, match="allow_holdout"):
         placebo_table(reaction, tones, "DGS2", offsets=1, dev_end="2005-06-30", period="holdout", n_perm=100)
+
+
+def test_drift_changes_sum_days_1_to_n_and_drop_incomplete_windows():
+    rd = pd.to_datetime(["2010-01-05", "2010-02-05"])
+    rows = [(rd[0], "DGS2", o, v) for o, v in [(-1, 9.0), (0, 9.0), (1, 1.0), (2, 2.0), (3, 4.0)]]
+    rows += [(rd[1], "DGS2", o, v) for o, v in [(0, 9.0), (1, 1.0), (2, np.nan)]]
+    rows += [(rd[0], "DGS10", 1, 50.0)]
+    reaction = pd.DataFrame(rows, columns=["release_date", "series", "offset", "change_bp"])
+    out = drift_changes(reaction, "DGS2", days=3)
+    assert list(out["release_date"]) == [rd[0]]
+    assert out["drift_bp"].item() == 7.0
+
+
+def test_trade_rule_trades_the_tone_direction_and_charges_the_cost():
+    r = trade_rule(np.array([0.2, -0.1, 0.0, 0.3]), np.array([3.0, 2.0, 5.0, -1.0]), cost_bp=0.5)
+    # trades: +3, -2, (no trade), -1 gross; net 2.5, -2.5, -1.5
+    assert r["n_trades"] == 3 and r["n_no_trade"] == 1
+    assert r["gross_mean_bp"] == pytest.approx(0.0)
+    assert r["net_mean_bp"] == pytest.approx(-0.5)
+    assert r["net_total_bp"] == pytest.approx(-1.5)
+    assert r["hit_rate"] == pytest.approx(1 / 3)
+    assert r["net_t"] == pytest.approx(-0.5 / (np.std([2.5, -2.5, -1.5], ddof=1) / np.sqrt(3)))
+
+
+def plant_drift(reaction, tones, slope, days=2, seed=7):
+    """Spread `slope` x tone change evenly over DGS2 days 1..days, plus small noise."""
+    out = reaction.copy()
+    for o in range(1, days + 1):
+        out = plant(out, tones, offset=o, slope=slope / days, seed=seed + o)
+    return out
+
+
+def test_drift_test_finds_a_planted_drift_and_reports_the_trade():
+    reaction, tones = tone_market(slope=0.0)
+    reaction = plant_drift(reaction, tones, slope=6.0)
+    r = drift_test(reaction, tones, "DGS2", days=2, cost_bp=0.5, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert r["b"] == pytest.approx(6.0, abs=0.6)
+    assert r["p_value"] < 0.01
+    assert r["gross_mean_bp"] > 0 and r["net_mean_bp"] == pytest.approx(r["gross_mean_bp"] - 0.5)
+    assert r["days"] == 2 and r["cost_bp"] == 0.5
+
+
+def test_drift_test_finds_nothing_without_a_drift():
+    reaction, tones = tone_market(slope=5.0)
+    r = drift_test(reaction, tones, "DGS2", days=2, dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert r["p_value"] > 0.05
+
+
+def test_drift_test_needs_the_held_out_period_by_name():
+    reaction, tones = tone_market(slope=5.0)
+    with pytest.raises(ValueError, match="allow_holdout"):
+        drift_test(reaction, tones, "DGS2", days=2, dev_end="2005-06-30", period="holdout", n_perm=100)

@@ -15,8 +15,8 @@ import numpy as np
 import pandas as pd
 
 from fedspeak.config import (
-    FETCH_START_YEAR, MANIFEST_CSV, OUTPUT_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TREASURY_YIELDS_CSV,
-    YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
+    DRIFT_DAYS, FETCH_START_YEAR, MANIFEST_CSV, OUTPUT_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TRADE_COST_BP,
+    TREASURY_YIELDS_CSV, YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
 )
 
 FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
@@ -201,35 +201,43 @@ def tone_changes(analysis, releases, column="doc_lm_tone"):
     return out.iloc[1:].reset_index(drop=True)
 
 
-def tone_test(reaction, tones, series, offset=0, dev_end=YIELD_TEST_DEV_END, period="dev", allow_holdout=False,
-              n_perm=PERMUTATIONS, seed=PERMUTATION_SEED):
-    """Regress the change on trading day `offset` after each release on that release's tone change.
-
-    One-sided permutation p-value for b > 0: tone changes shuffled across the period's releases
-    `n_perm` times; the share of shuffles with a slope at least the observed one.
-    """
+def _period_tones(tones, dev_end, period, allow_holdout):
     if period not in PERIODS:
         raise ValueError(f"period must be one of {PERIODS}")
     if period == "holdout" and not allow_holdout:
         raise ValueError("the held-out period runs once, after every choice is fixed: pass allow_holdout=True")
-    t = tones[_period(tones["release_date"], dev_end) == period]
-    day = reaction[(reaction["series"] == series) & (reaction["offset"] == offset)]
-    data = t.merge(day[["release_date", "change_bp"]], on="release_date").dropna(subset=["tone_change", "change_bp"])
-    x, y = data["tone_change"].to_numpy(), data["change_bp"].to_numpy()
-    fit = ols_hc3(x, y)
+    return tones[_period(tones["release_date"], dev_end) == period]
 
+
+def _slope_test(data, outcome, n_perm, seed):
+    """HC3 fit of `outcome` on tone change, effect per SD, and a one-sided permutation p for b > 0.
+
+    Tone changes are shuffled across the releases `n_perm` times; p is the share of shuffles with a
+    slope at least the observed one.
+    """
+    data = data.dropna(subset=["tone_change", outcome])
+    x, y = data["tone_change"].to_numpy(), data[outcome].to_numpy()
+    fit = ols_hc3(x, y)
     # Shuffling x keeps its variance, so each shuffled slope is a dot product.
     xc, yc = x - x.mean(), y - y.mean()
     rng = np.random.default_rng(seed)
     shuffled = rng.permuted(np.tile(xc, (n_perm, 1)), axis=1)
     slopes = shuffled @ yc / (xc @ xc)
     sd = float(x.std(ddof=1))
-    return {
-        "series": series, "period": period, "offset": offset, **fit,
-        "first_release": data["release_date"].min(), "last_release": data["release_date"].max(),
+    return data, {
+        **fit, "first_release": data["release_date"].min(), "last_release": data["release_date"].max(),
         "sd_tone_change": sd, "bp_per_sd": fit["b"] * sd,
         "p_value": float((1 + (slopes >= fit["b"] - 1e-12).sum()) / (n_perm + 1)),
     }
+
+
+def tone_test(reaction, tones, series, offset=0, dev_end=YIELD_TEST_DEV_END, period="dev", allow_holdout=False,
+              n_perm=PERMUTATIONS, seed=PERMUTATION_SEED):
+    """Regress the change on trading day `offset` after each release on that release's tone change."""
+    t = _period_tones(tones, dev_end, period, allow_holdout)
+    day = reaction[(reaction["series"] == series) & (reaction["offset"] == offset)]
+    _, res = _slope_test(t.merge(day[["release_date", "change_bp"]], on="release_date"), "change_bp", n_perm, seed)
+    return {"series": series, "period": period, "offset": offset, **res}
 
 
 # --- Step 3: placebo days around the release ---
@@ -252,11 +260,49 @@ def placebo_table(reaction, tones, series, offsets=YIELD_OFFSETS, dev_end=YIELD_
     return table
 
 
+# --- Step 4: drift after the release, as a trade ---
+
+def drift_changes(reaction, series, days=DRIFT_DAYS):
+    """Cumulative change over trading days +1 to +days after each release (the release-day close to the
+    close `days` later). Releases without a value on every one of those days are dropped."""
+    w = reaction[(reaction["series"] == series) & reaction["offset"].between(1, days)]
+    g = w.groupby("release_date")["change_bp"].agg(["sum", "count"])
+    g = g[g["count"] == days]
+    return g["sum"].rename("drift_bp").reset_index()
+
+
+def trade_rule(signal, outcome_bp, cost_bp=TRADE_COST_BP):
+    """Bet on yields moving the way the tone moved: P&L in bp of yield is sign(signal) x outcome, less
+    `cost_bp` per round trip. A zero signal means no trade."""
+    signal, outcome_bp = np.asarray(signal, float), np.asarray(outcome_bp, float)
+    traded = np.sign(signal) != 0
+    gross = np.sign(signal[traded]) * outcome_bp[traded]
+    net = gross - cost_bp
+    n = len(net)
+    sd = float(net.std(ddof=1)) if n > 1 else float("nan")
+    return {
+        "n_trades": int(n), "n_no_trade": int((~traded).sum()), "cost_bp": cost_bp,
+        "gross_mean_bp": float(gross.mean()), "net_mean_bp": float(net.mean()), "net_total_bp": float(net.sum()),
+        "net_sd_bp": sd, "net_t": float(net.mean() / (sd / np.sqrt(n))), "hit_rate": float((net > 0).mean()),
+    }
+
+
+def drift_test(reaction, tones, series, days=DRIFT_DAYS, cost_bp=TRADE_COST_BP, dev_end=YIELD_TEST_DEV_END,
+               period="dev", allow_holdout=False, n_perm=PERMUTATIONS, seed=PERMUTATION_SEED):
+    """Step 4: the step 2 regression on the cumulative change over days +1 to +days, and the trade rule:
+    enter at the release-day close in the direction of the tone change, exit `days` trading days later."""
+    t = _period_tones(tones, dev_end, period, allow_holdout)
+    data, res = _slope_test(t.merge(drift_changes(reaction, series, days), on="release_date"), "drift_bp",
+                            n_perm, seed)
+    return {"series": series, "period": period, "days": days, **res,
+            **trade_rule(data["tone_change"], data["drift_bp"], cost_bp)}
+
+
 # --- Command line report ---
 
 def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, out_csv=RELEASE_REACTION_CSV,
                   analysis_csv=OUTPUT_CSV):
-    """Write the reaction table and print steps 1 to 3 for the development period (never the held-out one)."""
+    """Write the reaction table and print steps 1 to 4 for the development period (never the held-out one)."""
     manifest = pd.read_csv(manifest_path, parse_dates=["meeting_date", "release_date"])
     releases = release_dates(manifest)
     changes = daily_changes(load_yields(yields_path))
@@ -299,4 +345,15 @@ def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, o
         for _, r in placebo_table(table, tones, s).iterrows():
             print(f"    day {r['offset']:+d}: b = {r['b']:+6.2f} (se {r['se_b']:.2f}), {r['bp_per_sd']:+.2f} bp per SD, "
                   f"n={r['n']}, p = {r['p_value']:.4f}{' *' if r['as_strong_as_day0'] else ''}")
+
+    print(f"\nStep 4, development period: cumulative change over days +1 to +{DRIFT_DAYS} on the tone change, and "
+          f"the trade (enter at the release-day close in the tone's direction, exit {DRIFT_DAYS} trading days later, "
+          f"{TRADE_COST_BP} bp per round trip)")
+    for s in YIELD_SERIES:
+        r = drift_test(table, tones, s)
+        print(f"  {s}: b = {r['b']:+.2f} (HC3 se {r['se_b']:.2f}, t {r['t_b']:+.2f}), {r['bp_per_sd']:+.2f} bp per SD, "
+              f"n={r['n']}, permutation p = {r['p_value']:.4f}")
+        print(f"        trade: {r['n_trades']} trades ({r['n_no_trade']} skipped, no tone change), "
+              f"gross {r['gross_mean_bp']:+.2f} bp, net {r['net_mean_bp']:+.2f} bp per trade (sd {r['net_sd_bp']:.2f}, "
+              f"t {r['net_t']:+.2f}), net total {r['net_total_bp']:+.1f} bp, hit rate {r['hit_rate']:.0%}")
     return table

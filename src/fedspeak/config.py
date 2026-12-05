@@ -51,6 +51,8 @@ YIELD_TEST_DEV_END = "2016-12-31"      # releases up to here are the development
 YIELD_OFFSETS = 5                      # trading days on each side of a release in the reaction table
 PERMUTATIONS = 10_000
 PERMUTATION_SEED = 2026
+DRIFT_DAYS = 5                         # step 4: hold from the release-day close for this many trading days
+TRADE_COST_BP = 0.5                    # step 4: assumed round-trip cost, bp of yield (sourced in docs/context.md)
 
 # --- Stance model (optional: `uv sync --extra stance`, gated on Hugging Face, CC BY-NC 4.0) ---
 STANCE_MODEL = None                # "gtfintechlab/FOMC-RoBERTa" to score hawkish/dovish stance; None leaves it off
