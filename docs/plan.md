@@ -329,6 +329,16 @@ Labelling option 4 in `docs/context.md` and the lead/lag item in section 2. Ques
 
 Secondary and exploratory, never the sole basis for a claim: the 10-year yield, and the tone of each keyword's mentions with a Holm correction across keywords.
 
+### Added prediction: day +5 (2026-12-04, after step 3, before any held-out run)
+
+Step 3 found an unplanned effect on the fifth trading day after the release in development (2-year b = +9.95, p = 0.002; all of it in 2005 to 2010). Because the development data suggested it, development cannot confirm it. It is fixed here as a secondary prediction for the held-out period:
+
+- Test: the step 2 regression on trading day +5 (`placebo_table` or `tone_test` with `offset=5`), DGS2, held-out releases, same HC3 errors and permutations (10,000, seed 2026).
+- Prediction: b > 0. Pass: one-sided permutation p < 0.10.
+- 10-year: reported alongside, not a pass mark.
+- Runs in the single held-out run with everything else, reported whatever it shows. It is secondary: it cannot rescue the main test, which failed in development.
+- Wrong if: held-out b <= 0 or p >= 0.10. Then the development result was noise or belonged to 2005 to 2010.
+
 ### What would prove it wrong
 
 - b <= 0 or p >= 0.05 in development: no effect at daily frequency, reported as such.
