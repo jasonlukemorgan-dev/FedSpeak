@@ -6,8 +6,8 @@ import pytest
 
 from fedspeak.config import MANIFEST_CSV, TREASURY_YIELDS_CSV
 from fedspeak.market import (
-    align_to_trading_days, daily_changes, fetch_yields, load_yields, parse_fred_csv, release_dates,
-    release_reaction, volatility_test,
+    align_to_trading_days, daily_changes, fetch_yields, load_yields, ols_hc3, parse_fred_csv, release_dates,
+    release_reaction, tone_changes, tone_test, volatility_test,
 )
 
 FRED_TEXT = """observation_date,DGS2,DGS10
@@ -201,3 +201,100 @@ def test_every_release_in_the_sample_is_a_trading_day_with_a_2_year_yield():
     ch = daily_changes(load_yields(), ["DGS2"])
     covered = rel[rel["release_date"] <= ch["date"].max()]
     assert covered["release_date"].isin(ch["date"]).all()
+
+
+# --- Step 2: does the tone change move the release-day yield? ---
+
+def test_ols_hc3_matches_the_textbook_formula():
+    x = np.array([0.0, 1.0, 2.0, 3.0, 5.0])
+    y = np.array([1.0, 2.5, 2.0, 4.5, 6.0])
+    res = ols_hc3(x, y)
+    # Written out the long way: residuals, leverages, sandwich.
+    X = np.column_stack([np.ones_like(x), x])
+    beta = np.linalg.solve(X.T @ X, X.T @ y)
+    e = y - X @ beta
+    bread = np.linalg.inv(X.T @ X)
+    h = np.array([X[i] @ bread @ X[i] for i in range(len(x))])
+    meat = sum((e[i] / (1 - h[i])) ** 2 * np.outer(X[i], X[i]) for i in range(len(x)))
+    cov = bread @ meat @ bread
+    assert res["a"] == pytest.approx(beta[0])
+    assert res["b"] == pytest.approx(beta[1])
+    assert res["se_b"] == pytest.approx(np.sqrt(cov[1, 1]))
+    assert res["n"] == 5
+
+
+def analysis_for(releases, tone):
+    return pd.DataFrame({"date": releases["meeting_date"], "release_date": releases["release_date"],
+                         "doc_lm_tone": tone})
+
+
+def test_tone_changes_are_taken_from_the_previous_release_and_drop_the_first():
+    _, releases, _ = synthetic(n_days=100)
+    tone = [0.1, 0.3, 0.2, 0.6, 0.6]
+    out = tone_changes(analysis_for(releases, tone), releases)
+    assert len(out) == 4
+    assert list(out["tone_change"]) == pytest.approx([0.2, -0.1, 0.4, 0.0])
+    assert out["release_date"].iloc[0] == releases["release_date"].iloc[1]
+
+
+def test_tone_changes_refuse_a_release_without_tone():
+    _, releases, _ = synthetic(n_days=100)
+    analysis = analysis_for(releases, [0.1, 0.3, 0.2, 0.6, 0.6]).iloc[:-1]
+    with pytest.raises(ValueError, match="no tone"):
+        tone_changes(analysis, releases)
+
+
+def tone_market(slope, n_days=2000, noise=1.0, seed=0):
+    """Synthetic releases whose day-0 change is `slope` x tone change plus noise."""
+    changes, releases, _ = synthetic(n_days=n_days, seed=seed)
+    rng = np.random.default_rng(seed + 1)
+    tone = np.cumsum(rng.normal(0, 0.1, len(releases)))
+    analysis = analysis_for(releases, tone)
+    tones = tone_changes(analysis, releases)
+    day0 = changes["date"].isin(tones["release_date"])
+    changes.loc[day0, "change_bp"] = slope * tones["tone_change"].to_numpy() + noise * rng.normal(0, 0.1, day0.sum())
+    return release_reaction(changes, releases, offsets=2, dev_end="2030-01-01"), tones
+
+
+def test_tone_test_finds_a_planted_positive_slope():
+    reaction, tones = tone_market(slope=5.0)
+    res = tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert res["b"] == pytest.approx(5.0, abs=0.5)
+    assert res["p_value"] < 0.01
+    assert res["n"] == len(tones)
+    assert res["bp_per_sd"] == pytest.approx(res["b"] * tones["tone_change"].std(ddof=1))
+
+
+def test_tone_test_is_one_sided():
+    reaction, tones = tone_market(slope=-5.0)
+    res = tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert res["b"] < 0
+    assert res["p_value"] > 0.99
+
+
+def test_tone_test_finds_nothing_without_a_link():
+    reaction, tones = tone_market(slope=0.0)
+    res = tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=2000, seed=1)
+    assert 0.05 < res["p_value"] < 0.95
+
+
+def test_tone_test_is_reproducible_and_reads_the_chosen_offset():
+    reaction, tones = tone_market(slope=5.0)
+    a = tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=500, seed=7)
+    assert a == tone_test(reaction, tones, "DGS2", dev_end="2030-01-01", n_perm=500, seed=7)
+    # Day -1 carries only the synthetic noise, not the planted slope.
+    before = tone_test(reaction, tones, "DGS2", offset=-1, dev_end="2030-01-01", n_perm=500, seed=7)
+    assert before["offset"] == -1
+    assert abs(before["b"]) < 3.5
+
+
+def test_tone_test_needs_the_held_out_period_by_name():
+    reaction, tones = tone_market(slope=5.0)
+    dev_end = tones["release_date"].iloc[40]
+    with pytest.raises(ValueError, match="held-out"):
+        tone_test(reaction, tones, "DGS2", dev_end=dev_end, period="holdout")
+    dev = tone_test(reaction, tones, "DGS2", dev_end=dev_end, n_perm=100, seed=1)
+    held = tone_test(reaction, tones, "DGS2", dev_end=dev_end, period="holdout", allow_holdout=True,
+                     n_perm=100, seed=1)
+    assert dev["n"] == 41
+    assert held["n"] == len(tones) - 41

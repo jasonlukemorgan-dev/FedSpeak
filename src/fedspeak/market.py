@@ -15,7 +15,7 @@ import numpy as np
 import pandas as pd
 
 from fedspeak.config import (
-    FETCH_START_YEAR, MANIFEST_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TREASURY_YIELDS_CSV,
+    FETCH_START_YEAR, MANIFEST_CSV, OUTPUT_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TREASURY_YIELDS_CSV,
     YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
 )
 
@@ -174,10 +174,69 @@ def volatility_test(changes, releases, decisions, series, dev_end=YIELD_TEST_DEV
     }
 
 
+# --- Step 2: does the tone change move the release-day yield? ---
+
+def ols_hc3(x, y):
+    """Least squares y = a + b x with HC3 robust standard errors (MacKinnon and White 1985)."""
+    x, y = np.asarray(x, float), np.asarray(y, float)
+    X = np.column_stack([np.ones_like(x), x])
+    bread = np.linalg.inv(X.T @ X)
+    beta = bread @ X.T @ y
+    resid = y - X @ beta
+    leverage = np.einsum("ij,jk,ik->i", X, bread, X)
+    meat = (X * ((resid / (1 - leverage)) ** 2)[:, None]).T @ X
+    cov = bread @ meat @ bread
+    se_b = float(np.sqrt(cov[1, 1]))
+    return {"a": float(beta[0]), "b": float(beta[1]), "se_b": se_b, "t_b": float(beta[1] / se_b),
+            "n": int(len(x)), "r2": float(1 - (resid @ resid) / ((y - y.mean()) @ (y - y.mean())))}
+
+
+def tone_changes(analysis, releases, column="doc_lm_tone"):
+    """Each release's tone minus the previous release's; the first release is only a baseline."""
+    tone = analysis[["date", column]].rename(columns={"date": "meeting_date", column: "tone"})
+    out = releases.merge(tone, on="meeting_date", how="left").sort_values("release_date")
+    if out["tone"].isna().any():
+        raise ValueError(f"releases with no tone: {list(out.loc[out['tone'].isna(), 'meeting_date'].dt.date)}")
+    out["tone_change"] = out["tone"].diff()
+    return out.iloc[1:].reset_index(drop=True)
+
+
+def tone_test(reaction, tones, series, offset=0, dev_end=YIELD_TEST_DEV_END, period="dev", allow_holdout=False,
+              n_perm=PERMUTATIONS, seed=PERMUTATION_SEED):
+    """Regress the change on trading day `offset` after each release on that release's tone change.
+
+    One-sided permutation p-value for b > 0: tone changes shuffled across the period's releases
+    `n_perm` times; the share of shuffles with a slope at least the observed one.
+    """
+    if period not in PERIODS:
+        raise ValueError(f"period must be one of {PERIODS}")
+    if period == "holdout" and not allow_holdout:
+        raise ValueError("the held-out period runs once, after every choice is fixed: pass allow_holdout=True")
+    t = tones[_period(tones["release_date"], dev_end) == period]
+    day = reaction[(reaction["series"] == series) & (reaction["offset"] == offset)]
+    data = t.merge(day[["release_date", "change_bp"]], on="release_date").dropna(subset=["tone_change", "change_bp"])
+    x, y = data["tone_change"].to_numpy(), data["change_bp"].to_numpy()
+    fit = ols_hc3(x, y)
+
+    # Shuffling x keeps its variance, so each shuffled slope is a dot product.
+    xc, yc = x - x.mean(), y - y.mean()
+    rng = np.random.default_rng(seed)
+    shuffled = rng.permuted(np.tile(xc, (n_perm, 1)), axis=1)
+    slopes = shuffled @ yc / (xc @ xc)
+    sd = float(x.std(ddof=1))
+    return {
+        "series": series, "period": period, "offset": offset, **fit,
+        "first_release": data["release_date"].min(), "last_release": data["release_date"].max(),
+        "sd_tone_change": sd, "bp_per_sd": fit["b"] * sd,
+        "p_value": float((1 + (slopes >= fit["b"] - 1e-12).sum()) / (n_perm + 1)),
+    }
+
+
 # --- Command line report ---
 
-def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, out_csv=RELEASE_REACTION_CSV):
-    """Write the reaction table and print step 1 for the development period."""
+def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, out_csv=RELEASE_REACTION_CSV,
+                  analysis_csv=OUTPUT_CSV):
+    """Write the reaction table and print steps 1 and 2 for the development period (never the held-out one)."""
     manifest = pd.read_csv(manifest_path, parse_dates=["meeting_date", "release_date"])
     releases = release_dates(manifest)
     changes = daily_changes(load_yields(yields_path))
@@ -200,4 +259,16 @@ def market_report(yields_path=TREASURY_YIELDS_CSV, manifest_path=MANIFEST_CSV, o
         print(f"  {s}: release {r['mean_abs_release']:.2f} (n={r['n_release']}), other {r['mean_abs_other']:.2f} "
               f"(n={r['n_other']}), ratio {r['ratio']:.2f}, medians {r['median_abs_release']:.1f} vs "
               f"{r['median_abs_other']:.1f}, permutation p = {r['p_value']:.4f}")
+
+    if not Path(analysis_csv).exists():
+        print(f"\nStep 2 skipped: {analysis_csv} not found (run `fedspeak` first, with the LM dictionary).")
+        return table
+    tones = tone_changes(pd.read_csv(analysis_csv, parse_dates=["date"]), releases)
+    print("\nStep 2, development period: release-day change (bp) = a + b x (change in document LM net tone), "
+          "HC3 errors, one-sided permutation p for b > 0")
+    for s in YIELD_SERIES:
+        r = tone_test(table, tones, s)
+        print(f"  {s}: b = {r['b']:+.2f} bp per unit of tone (HC3 se {r['se_b']:.2f}, t {r['t_b']:+.2f}), "
+              f"n={r['n']}, R2 {r['r2']:.3f}; {r['bp_per_sd']:+.2f} bp per SD of tone change "
+              f"({r['sd_tone_change']:.3f}); permutation p = {r['p_value']:.4f}")
     return table

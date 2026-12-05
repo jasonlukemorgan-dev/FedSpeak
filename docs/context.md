@@ -249,6 +249,15 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - Tone barely moves and episodes disagree. Most VADER changes are within 0.1 to 0.3 and switch sign between episodes of the same kind; "employment" tone drops about 0.14 around recessions, the most consistent result. With 3 to 6 episodes per kind, read the average as a description, not a test.
 - "recession" is too sparse before most events for a tone baseline: 19 percent of VADER and 15 percent of LM rows have none, and before first cuts no episode has one.
 
+## Yield test run log (plan section 5)
+
+One line every time a pre-registered step runs on the real data, so the number of looks is on record. "Changes since last run" names any code, data or setting change that could affect a result. The held-out period runs once; a second held-out line would need a stated reason.
+
+| Date | Step | Period | Result | Changes since last run |
+|---|---|---|---|---|
+| 2026-12-04 | 1: release-day volatility | development | 2-year p = 0.053, fail; 10-year p = 0.44 | first run |
+| 2026-12-04 | 2: tone change against release-day change | development | 2-year b = -0.22, p = 0.52, fail; 10-year b = +0.95, p = 0.41 | step 2 code added; nothing in step 1 or the data changed |
+
 ## Session log
 
 ### 2026-12-04
@@ -259,6 +268,11 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
   - 2-year: mean absolute change 3.69 bp on release days against 3.05 bp on other days (ratio 1.21, medians 3.0 against 2.0), permutation p = 0.053. **Fails the pre-registered pass mark of p < 0.05, narrowly.** Left as a fail; the mark is not moved.
   - 10-year: 4.39 against 4.33 bp, p = 0.44. No sign of extra movement.
   - Reading: the minutes carry at most modest news for the 2-year yield at daily frequency, and none visible for the 10-year. Close-to-close changes mix in the whole day's news, which dilutes a 2 pm release. Steps 2 to 4 still run as planned, reported as unlikely to find a strong effect.
+- Step 2 result (development, 95 tone changes: the first of the 96 releases is only a baseline; HC3 errors; 10,000 shuffles of tone changes across releases, seed 2026):
+  - 2-year: b = -0.22 bp per unit of LM net tone (HC3 se 3.53, t -0.06), R2 0.000; -0.03 bp per standard deviation of tone change (0.138). One-sided permutation p = 0.52. **Fails: b has the wrong sign and p is far above 0.05.** By the pre-registered rule this is "no effect at daily frequency".
+  - 10-year (secondary): b = +0.95 (se 3.62), +0.13 bp per SD, p = 0.41. Nothing.
+  - Reading: the change in document LM tone does not predict the release-day yield change. With step 1 near the line, release days move a little more than other days, but not in the direction LM tone points. Likely reasons, not tested: LM net tone measures positive against negative words, not hawkish against dovish, so it may be the wrong signal for rates (the stance index is the natural second pass, after labels); and close-to-close changes dilute a 2 pm release.
+  - The held-out period has not been run. Plan: it runs once after steps 3 to 5, reported whatever it shows, though a development fail already settles the main question.
 
 ### 2026-11-24
 
