@@ -289,6 +289,26 @@ The 10-year (secondary) agrees: nothing on release day (p = 0.41), the same day 
 
 Not added before the held-out run: the control for same-day economic data releases (plan decision 3). It was planned for "after the first results", but adding it now would change the test after seeing development data. It belongs in a second pass, with the stance index, on a new pre-registration.
 
+## Yield test: held-out result (2026-12-05)
+
+Run once, settings as committed at dfb79b2. 79 releases, 2017-01-04 to 2026-10-07 (the latest meeting in `data/text/` is 2026-09-16), 79 tone changes.
+
+**Answer: no, in either period.** Every 2-year measure in the held-out period has the wrong sign or no effect.
+
+| Test | 2-year | 10-year (no pass mark) | Verdict |
+|---|---|---|---|
+| Step 1: release days against other days | 3.03 bp against 3.58 bp, p = 0.90 | 3.68 against 4.04, p = 0.82 | release days move less, not more |
+| Step 2 (main test) | b = -4.83 (t -0.70), -0.66 bp per SD, p = 0.88 | b = -3.07, p = 0.78 | fail: wrong sign, as in development |
+| Day +5 prediction | b = -3.85 (t -1.07), -0.52 bp per SD, p = 0.83 | b = -2.91, p = 0.74 | fail: wrong sign |
+| Step 3 placebos | no pre-release day flagged; smallest p 0.06 (day +4) | day -5 flagged (p = 0.049, against day 0 p = 0.78); day +4 p = 0.03 | no pattern |
+| Step 4 drift and trade | b = -3.60, p = 0.66; net -1.46 bp per trade (t -1.19), hit rate 43% | b = -10.35, p = 0.85; net -2.21 bp | the trade loses money |
+
+**Reading.**
+
+- The day +5 effect was noise, or belonged to 2005 to 2010, as the development memo warned. The pre-registered "wrong if" (held-out b <= 0) is met.
+- Document LM net tone changes do not move Treasury yields at daily frequency in either period. That closes the question for LM tone; any further try (stance index, intraday data, controls for same-day data releases) needs a new pre-registration.
+- The 10-year day -5 flag is on the secondary series, against a day 0 with no effect, and is one of 20 placebo tests (about one expected below 0.05 by chance). It does not count against the minutes and does not suggest anything.
+
 ## Yield test run log (plan section 5)
 
 One line every time a pre-registered step runs on the real data, so the number of looks is on record. "Changes since last run" names any code, data or setting change that could affect a result. The held-out period runs once; a second held-out line would need a stated reason.
@@ -300,6 +320,7 @@ One line every time a pre-registered step runs on the real data, so the number o
 | 2026-12-04 | 3: placebo days -5 to +5 | development | no pre-release day flagged (2-year: smallest pre-release p = 0.20, day -2); day +5 p = 0.002 (2-year) and 0.005 (10-year), unplanned | step 3 code added; flag rule written into the plan before the run; steps 1 and 2 and the data unchanged (same numbers) |
 | 2026-12-04 | 4: drift days +1 to +5, as a trade | development | 2-year b = +12.09, p = 0.034; trade net +1.51 bp per trade (t 1.73), hit rate 58%; 10-year b = +15.91, p = 0.055 | step 4 code added; step 2 test moved into a shared helper (`_slope_test`), steps 1 to 3 reran with the same numbers; cost 0.5 bp sourced (session log); data unchanged |
 | 2026-12-04 | 5: FRED against the Board's H.15 download | all 8,850 days in the FRED file (1993-01-01 to 2026-12-03), both series | identical: 8,485 values per series match exactly, the 365 holidays are blank in both; pass | step 5 code added (`fedspeak market check`); steps 1 to 4 and the data unchanged |
+| 2026-12-05 | held-out run: steps 1 to 4 and the day +5 prediction | held out (79 releases, 2017-01-04 to 2026-10-07) | main test 2-year b = -4.83, p = 0.88, fail; day +5 2-year b = -3.85, p = 0.83, fail; step 1 p = 0.90; drift b = -3.60, p = 0.66, trade net -1.46 bp per trade | none since dfb79b2 (code and data unchanged; `output/fomc_analysis.csv` rebuilt 2026-12-05, so the run first reran development steps 2 to 4 as a guard and got the memo's numbers exactly); run from a script calling the `market.py` functions with `allow_holdout=True`, no code change |
 
 ## Session log
 
