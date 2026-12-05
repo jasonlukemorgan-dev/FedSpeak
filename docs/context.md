@@ -249,6 +249,46 @@ Paper facts, confirmed 2026-11-20 from the paper text (arXiv 2305.07972):
 - Tone barely moves and episodes disagree. Most VADER changes are within 0.1 to 0.3 and switch sign between episodes of the same kind; "employment" tone drops about 0.14 around recessions, the most consistent result. With 3 to 6 episodes per kind, read the average as a description, not a test.
 - "recession" is too sparse before most events for a tone baseline: 19 percent of VADER and 15 percent of LM rows have none, and before first cuts no episode has one.
 
+## Yield test memo: development period (plan section 5, step 6, 2026-12-04)
+
+**Question.** When the FOMC minutes come out, does the change in their tone move the 2-year Treasury yield that day? Tone is document Loughran-McDonald net tone, compared with the previous release. Development period: 96 releases from 2005 to 2016, 95 tone changes. Releases from 2017 are held out and have not been run.
+
+**Answer for development: no.** The pre-registered main test fails. A later effect, five trading days after the release, appeared that nobody predicted. It is recorded as a lead for the held-out run, not as a finding.
+
+| Step | What it asks | 2-year result | Effect per SD of tone change | Verdict |
+|---|---|---|---|---|
+| 1 | Do release days move more than other days? | 3.69 bp against 3.05 bp mean absolute change, p = 0.053 | | fail, narrowly |
+| 2 | Does the tone change predict the release-day change? (main test) | b = -0.22, p = 0.52 | -0.03 bp | fail: wrong sign |
+| 3 | Is anything visible before the release? | no pre-release day flagged (smallest p 0.20) | | pass |
+| 3 | Unplanned: day +5 | b = +9.95, p = 0.002 | +1.37 bp | lead only |
+| 4 | Drift over days +1 to +5, as a trade at 0.5 bp per round trip | b = +12.09, p = 0.034; net +1.5 bp per trade, hit rate 58% | +1.67 bp | reported, no pass mark |
+| 5 | FRED against the Board's H.15 | identical on every day | | pass |
+
+The 10-year (secondary) agrees: nothing on release day (p = 0.41), the same day +5 effect (p = 0.005), drift p = 0.055.
+
+**What the numbers mean.**
+
+- On release day, a one-SD change in tone goes with a 2-year move of 0.03 bp. Release days move about 3.7 bp on average, so tone explains none of it.
+- The day +5 effect is about 1.4 bp per SD. It is real enough to survive a Bonferroni correction across the ten placebo days and dropping the five most influential releases. But it is one day out of ten, there is no reason it should be the fifth day rather than the first, and it lives entirely in 2005 to 2010 (t 4.3) and not in 2011 to 2016 (t -0.7), when the 2-year sat near zero.
+- The drift trade is the day +5 effect again. Days +1 to +4 alone earn +0.3 bp per trade (t 0.3). On the development evidence the trade is not worth taking.
+
+**Caveats.**
+
+- The minutes come out at 2 pm Eastern. A close-to-close change includes everything else that happened that day, which dilutes the minutes.
+- Daily data cannot show a profit an intraday trader could capture.
+- The samples are small: 95 development releases and about 80 held out. Intervals are wide.
+- LM net tone counts positive against negative words. It does not measure hawkish against dovish, which is what should move rates. The stance index is the natural second signal, once stance labels exist.
+- DGS2 is a constant-maturity yield, not a traded bond, so the trade's P&L is in bp of yield, not dollars. The 0.5 bp cost comes from 2018 interdealer spreads; 2008 and non-dealers paid more.
+- Development was looked at five times (the run log), always on steps fixed in advance. The day +5 result came from looking, which is why only the held-out period can test it.
+
+**Decision for the held-out run.** Run it once, unchanged, with every setting as committed (dfb79b2), and report whatever it shows:
+
+1. Main test, step 2, on held-out releases. It already failed in development, so the held-out result cannot rescue it. It is reported for completeness.
+2. The day +5 prediction (plan section 5, added 2026-12-04): 2-year b > 0 with one-sided p < 0.10. If it fails, the development result was noise or belonged to 2005 to 2010.
+3. Steps 1, 3 and 4 on held-out releases, reported without new pass marks.
+
+Not added before the held-out run: the control for same-day economic data releases (plan decision 3). It was planned for "after the first results", but adding it now would change the test after seeing development data. It belongs in a second pass, with the stance index, on a new pre-registration.
+
 ## Yield test run log (plan section 5)
 
 One line every time a pre-registered step runs on the real data, so the number of looks is on record. "Changes since last run" names any code, data or setting change that could affect a result. The held-out period runs once; a second held-out line would need a stated reason.
