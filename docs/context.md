@@ -259,6 +259,7 @@ One line every time a pre-registered step runs on the real data, so the number o
 | 2026-12-04 | 2: tone change against release-day change | development | 2-year b = -0.22, p = 0.52, fail; 10-year b = +0.95, p = 0.41 | step 2 code added; nothing in step 1 or the data changed |
 | 2026-12-04 | 3: placebo days -5 to +5 | development | no pre-release day flagged (2-year: smallest pre-release p = 0.20, day -2); day +5 p = 0.002 (2-year) and 0.005 (10-year), unplanned | step 3 code added; flag rule written into the plan before the run; steps 1 and 2 and the data unchanged (same numbers) |
 | 2026-12-04 | 4: drift days +1 to +5, as a trade | development | 2-year b = +12.09, p = 0.034; trade net +1.51 bp per trade (t 1.73), hit rate 58%; 10-year b = +15.91, p = 0.055 | step 4 code added; step 2 test moved into a shared helper (`_slope_test`), steps 1 to 3 reran with the same numbers; cost 0.5 bp sourced (session log); data unchanged |
+| 2026-12-04 | 5: FRED against the Board's H.15 download | all 8,850 days in the FRED file (1993-01-01 to 2026-12-03), both series | identical: 8,485 values per series match exactly, the 365 holidays are blank in both; pass | step 5 code added (`fedspeak market check`); steps 1 to 4 and the data unchanged |
 
 ## Session log
 
@@ -287,6 +288,7 @@ One line every time a pre-registered step runs on the real data, so the number o
   - 10-year: b = +15.91 (se 11.70), +2.19 bp per SD, p = 0.055. Trade net +1.85 bp per trade (sd 13.17, t 1.37), hit rate 58%.
   - Checks (exploratory, run once, not committed code): days +1 to +4 alone give b = +2.14, p = 0.36, net +0.27 bp per trade (t 0.32), so the result is the day +5 effect from step 3. 2005 to 2010: b = +22.3 (t 1.92), net +4.07 bp per trade, hit rate 68%; 2011 to 2016: b = -2.2 (t -0.36), net -1.00 bp, hit rate 48%.
   - Reading: on paper the trade makes money after costs in development, but it is not a separate finding. It is the day +5 effect again, only in 2005 to 2010, and the drift window was not chosen to catch it (fixed in the plan before any data was compared). A trader would not take this on the development evidence: one day of five carries it, there is no mechanism, and it stopped working at the zero bound. The held-out period (with the day +5 prediction) is the test. DGS2 is a constant-maturity yield, not a traded bond, so the P&L is in basis points of yield, not dollars.
+- Step 5 result: `fedspeak market check` downloaded the H.15 "Treasury constant maturities, nominal, daily" package from the Board's Data Download Program and compared the 2-year (RIFLGFCY02_N.B) and 10-year (RIFLGFCY10_N.B) with the committed FRED file on every FRED day, 1993-01-01 to 2026-12-03. Identical: 8,485 matching values per series, largest difference 0, and the 365 holiday rows are blank in both (H.15 writes "ND"). FRED republishes H.15 unchanged, so the data source is not a caveat. The comparison covers the held-out years too; it compares yields only, never tone, so it shows nothing about the held-out result. H.15 is fetched each time and not committed; differences, if any appear later, go to `output/verify/yield_crosscheck.csv`.
 
 ### 2026-11-24
 

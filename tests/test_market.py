@@ -6,7 +6,7 @@ import pytest
 
 from fedspeak.config import MANIFEST_CSV, TREASURY_YIELDS_CSV
 from fedspeak.market import (
-    align_to_trading_days, daily_changes, drift_changes, drift_test, fetch_yields, load_yields, ols_hc3, parse_fred_csv, placebo_table,
+    align_to_trading_days, cross_check_yields, daily_changes, drift_changes, drift_test, fetch_h15, fetch_yields, load_yields, ols_hc3, parse_fred_csv, parse_h15_csv, placebo_table,
     release_dates, release_reaction, tone_changes, tone_test, trade_rule, volatility_test,
 )
 
@@ -403,3 +403,56 @@ def test_drift_test_needs_the_held_out_period_by_name():
     reaction, tones = tone_market(slope=5.0)
     with pytest.raises(ValueError, match="allow_holdout"):
         drift_test(reaction, tones, "DGS2", days=2, dev_end="2005-06-30", period="holdout", n_perm=100)
+
+
+# --- Step 5: FRED against the Board's H.15 download ---
+
+H15_TEXT = """"Series Description","2-year","5-year","10-year"
+"Unit:","Percent:_Per_Year","Percent:_Per_Year","Percent:_Per_Year"
+"Multiplier:","1","1","1"
+"Currency:","NA","NA","NA"
+"Unique Identifier: ","H15/H15/RIFLGFCY02_N.B","H15/H15/RIFLGFCY05_N.B","H15/H15/RIFLGFCY10_N.B"
+"Time Period","RIFLGFCY02_N.B","RIFLGFCY05_N.B","RIFLGFCY10_N.B"
+1993-01-04,4.52,5.50,6.71
+1993-01-05,ND,ND,ND
+1993-01-06,4.49,5.40,6.68
+"""
+
+
+def test_parse_h15_csv_names_columns_like_fred_and_reads_nd_as_missing():
+    df = parse_h15_csv(H15_TEXT)
+    assert list(df.columns) == ["date", "DGS2", "DGS10"]
+    assert df["date"].dt.strftime("%Y-%m-%d").tolist() == ["1993-01-04", "1993-01-05", "1993-01-06"]
+    assert df["DGS2"].iloc[0] == 4.52 and df["DGS10"].iloc[2] == 6.68
+    assert df.iloc[1][["DGS2", "DGS10"]].isna().all()
+
+
+def test_parse_h15_csv_fails_loudly_when_a_series_is_missing():
+    with pytest.raises(ValueError, match="RIFLGFCY10_N.B"):
+        parse_h15_csv(H15_TEXT.replace("RIFLGFCY10_N.B", "RIFLGFCY30_N.B"))
+
+
+def test_fetch_h15_parses_without_writing():
+    session = FakeSession(H15_TEXT)
+    df = fetch_h15(session=session)
+    url, params = session.calls[0]
+    assert len(df) == 3 and "federalreserve.gov" in url and params["rel"] == "H15"
+
+
+def test_cross_check_is_empty_when_the_sources_agree():
+    fred = parse_fred_csv(FRED_TEXT, ["DGS2", "DGS10"]).iloc[1:]
+    assert cross_check_yields(fred, parse_h15_csv(H15_TEXT)).empty
+
+
+def test_cross_check_lists_every_difference():
+    fred = parse_fred_csv(FRED_TEXT, ["DGS2", "DGS10"])           # 1992-12-31 is not in H.15
+    h15 = parse_h15_csv(H15_TEXT.replace("1993-01-06,4.49", "1993-01-06,4.50").replace("1993-01-05,ND,ND,ND", "1993-01-05,4.51,ND,ND"))
+    diff = cross_check_yields(fred, h15)
+    rows = {(d.strftime("%Y-%m-%d"), s): k for d, s, k in zip(diff["date"], diff["series"], diff["kind"])}
+    assert rows == {
+        ("1992-12-31", "DGS2"): "only in FRED", ("1992-12-31", "DGS10"): "only in FRED",
+        ("1993-01-05", "DGS2"): "only in H.15",
+        ("1993-01-06", "DGS2"): "values differ",
+    }
+    row = diff[diff["kind"] == "values differ"].iloc[0]
+    assert (row["fred"], row["h15"]) == (4.49, 4.50)

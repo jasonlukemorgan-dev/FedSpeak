@@ -1,6 +1,7 @@
 """Treasury yields around minutes releases: the market test pre-registered in `docs/plan.md` section 5.
 
-Yields come from FRED's public CSV download (no API key) and are committed to `data/market/`.
+Yields come from FRED's public CSV download (no API key) and are committed to `data/market/`;
+step 5 checks them against the Board's own H.15 download, which is fetched each time and not kept.
 Changes are in basis points, close to close, measured from the previous trading day with a value
 (FRED leaves holidays blank). Offsets count trading days, not calendar days.
 
@@ -15,11 +16,16 @@ import numpy as np
 import pandas as pd
 
 from fedspeak.config import (
-    DRIFT_DAYS, FETCH_START_YEAR, MANIFEST_CSV, OUTPUT_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TRADE_COST_BP,
-    TREASURY_YIELDS_CSV, YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
+    DRIFT_DAYS, FETCH_START_YEAR, H15_SERIES, MANIFEST_CSV, OUTPUT_CSV, PERMUTATION_SEED, PERMUTATIONS, RELEASE_REACTION_CSV, TRADE_COST_BP,
+    TREASURY_YIELDS_CSV, YIELD_CROSSCHECK_CSV, YIELD_OFFSETS, YIELD_SERIES, YIELD_TEST_DEV_END, YIELD_TEST_FIRST_MEETING,
 )
 
 FRED_CSV_URL = "https://fred.stlouisfed.org/graph/fredgraph.csv"
+# Board Data Download Program, H.15 package "Treasury constant maturities, nominal, daily" (all maturities).
+# The series hash is the Board's own id for that package, copied from the download page.
+H15_CSV_URL = "https://www.federalreserve.gov/datadownload/Output.aspx"
+H15_PARAMS = {"rel": "H15", "series": "bf17364827e38702b42a58cf8eaa3f78", "lastobs": "", "from": "", "to": "",
+              "filetype": "csv", "label": "include", "layout": "seriescolumn"}
 PERIODS = ("dev", "holdout")
 
 
@@ -64,6 +70,73 @@ def fetch_yields(series=YIELD_SERIES, path=TREASURY_YIELDS_CSV, start=f"{FETCH_S
 
 def load_yields(path=TREASURY_YIELDS_CSV):
     return pd.read_csv(path, parse_dates=["date"])
+
+
+# --- Step 5: cross-check against the Board's H.15 download ---
+
+def parse_h15_csv(text, series=H15_SERIES):
+    """H.15 Data Download CSV to `date` plus one column per FRED name; "ND" (no data) becomes NaN.
+
+    The file has five label rows, then a "Time Period" row holding the Board's series ids.
+    """
+    lines = text.splitlines()
+    start = next((i for i, line in enumerate(lines) if line.startswith('"Time Period"')), None)
+    if start is None:
+        raise ValueError("no 'Time Period' header in H.15 download")
+    df = pd.read_csv(StringIO("\n".join(lines[start:])), dtype=str)
+    missing = [h for h in series.values() if h not in df.columns]
+    if missing:
+        raise ValueError(f"series not in H.15 download: {missing}")
+    out = df[["Time Period", *series.values()]].rename(columns={"Time Period": "date", **{h: f for f, h in series.items()}})
+    out["date"] = pd.to_datetime(out["date"])
+    for f in series:
+        out[f] = pd.to_numeric(out[f], errors="coerce")
+    return out
+
+
+def fetch_h15(series=H15_SERIES, session=None):
+    """Download the H.15 daily Treasury yields from the Board. Returned, not written: the committed file stays FRED's."""
+    if session is None:
+        from fedspeak.fetch import make_session
+        session = make_session()
+    resp = session.get(H15_CSV_URL, params=H15_PARAMS, timeout=60)
+    resp.raise_for_status()
+    return parse_h15_csv(resp.text, series)
+
+
+def cross_check_yields(fred, h15, series=YIELD_SERIES):
+    """Every FRED day and series where H.15 disagrees: `date, series, fred, h15, kind`.
+
+    Compared on FRED's dates only (H.15 starts earlier). A value present on one side and missing on
+    the other is listed, as is any value difference; both missing counts as agreement.
+    """
+    m = fred[["date", *series]].merge(h15[["date", *series]], on="date", how="left", suffixes=("_fred", "_h15"))
+    parts = []
+    for s in series:
+        a, b = m[f"{s}_fred"], m[f"{s}_h15"]
+        kind = pd.Series(pd.NA, index=m.index, dtype="object")
+        kind[a.notna() & b.isna()] = "only in FRED"
+        kind[a.isna() & b.notna()] = "only in H.15"
+        kind[a.notna() & b.notna() & ((a - b).abs() > 1e-9)] = "values differ"
+        keep = kind.notna()
+        parts.append(pd.DataFrame({"date": m.loc[keep, "date"], "series": s, "fred": a[keep], "h15": b[keep], "kind": kind[keep]}))
+    return pd.concat(parts, ignore_index=True).sort_values(["date", "series"], ignore_index=True)
+
+
+def yield_cross_check(fred_path=TREASURY_YIELDS_CSV, out_csv=YIELD_CROSSCHECK_CSV, session=None):
+    """Step 5: download H.15, compare it with the committed FRED file, write and print the differences."""
+    fred = load_yields(fred_path)
+    diff = cross_check_yields(fred, fetch_h15(session=session))
+    out_csv = Path(out_csv)
+    out_csv.parent.mkdir(parents=True, exist_ok=True)
+    diff.to_csv(out_csv, index=False, date_format="%Y-%m-%d")
+    print(f"Step 5: FRED against H.15 on {len(fred)} FRED days ({fred['date'].min().date()} to {fred['date'].max().date()})")
+    if diff.empty:
+        print("  identical: no differences")
+    else:
+        print(diff.groupby(["series", "kind"]).size().rename("days").to_string())
+        print(f"  every difference: {out_csv}")
+    return diff
 
 
 # --- Changes and release dates ---

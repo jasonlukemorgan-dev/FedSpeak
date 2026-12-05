@@ -13,7 +13,7 @@
   fedspeak audit --stance  build output/audit/stance.html, the blind stance eval page
                            (draws data/eval/stance_sample.csv on first use, then reuses it)
   fedspeak export          rebuild output/site (the static web page) from the last run's CSVs
-  fedspeak market [fetch]  fetch: download Treasury yields from FRED to data/market
+  fedspeak market [fetch|check]  fetch: download Treasury yields from FRED to data/market; check: compare with H.15
                            (no argument) release reaction table and steps 1 to 4 of the yield test
   fedspeak verify [sources|context]
                            sources: compare PDF and HTML text for every meeting that has both
@@ -102,8 +102,9 @@ def main(argv=None):
                      help="build output/audit/stance.html for the blind stance eval set (draws data/eval/stance_sample.csv once)")
     sub.add_parser("export", help="rebuild output/site (the static web page) from the last run's CSVs")
     mkt = sub.add_parser("market", help="Treasury yields around minutes releases (docs/plan.md section 5)")
-    mkt.add_argument("action", nargs="?", default="report", choices=["report", "fetch"],
-                     help="fetch: download yields from FRED to data/market; report: reaction table and steps 1 to 4 (default)")
+    mkt.add_argument("action", nargs="?", default="report", choices=["report", "fetch", "check"],
+                     help="fetch: download yields from FRED to data/market; check: step 5, compare them with the Board's H.15 "
+                          "download; report: reaction table and steps 1 to 4 (default)")
     ver = sub.add_parser("verify", help="verification checks; results in output/verify/")
     ver.add_argument("check", nargs="?", default="sources", choices=["sources", "context"],
                      help="sources: PDF vs HTML text (default); context: window vs sentence scoring")
@@ -124,6 +125,9 @@ def main(argv=None):
         from fedspeak.market import fetch_yields
         df = fetch_yields()
         print(f"Saved {len(df)} days ({df['date'].min().date()} to {df['date'].max().date()}) to {TREASURY_YIELDS_CSV}")
+    elif args.command == "market" and args.action == "check":
+        from fedspeak.market import yield_cross_check
+        yield_cross_check()
     elif args.command == "market":
         from fedspeak.market import market_report
         market_report()

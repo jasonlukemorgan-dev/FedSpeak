@@ -46,6 +46,7 @@ EVENT_PIN_SLACK_DAYS = 1  # a few two-day meetings are dated by their first day;
 # --- Market test (plan section 5, pre-registered 2026-12-04; change nothing here without a dated note there) ---
 TREASURY_YIELDS_CSV = DATA_DIR / "market" / "treasury_yields.csv"  # FRED daily yields, committed (`fedspeak market fetch`)
 YIELD_SERIES = ["DGS2", "DGS10"]       # 2-year (main) and 10-year (secondary) Treasury constant maturity, percent
+H15_SERIES = {"DGS2": "RIFLGFCY02_N.B", "DGS10": "RIFLGFCY10_N.B"}  # step 5: the same yields in the Board's H.15 download
 YIELD_TEST_FIRST_MEETING = "2004-12-14"  # first minutes released before the next meeting
 YIELD_TEST_DEV_END = "2016-12-31"      # releases up to here are the development period; later ones are held out
 YIELD_OFFSETS = 5                      # trading days on each side of a release in the reaction table
@@ -67,6 +68,7 @@ HITS_CSV = OUTPUT_DIR / "hits.csv"                 # one row per keyword hit, wi
 METRICS_CSV = OUTPUT_DIR / "metrics.csv"           # one row per meeting, keyword and measure: value, EWMA, z-score, CI
 EVENT_STUDY_CSV = OUTPUT_DIR / "event_study.csv"   # one row per event, offset, keyword and measure
 RELEASE_REACTION_CSV = OUTPUT_DIR / "release_reaction.csv"  # one row per release, series and trading-day offset
+YIELD_CROSSCHECK_CSV = OUTPUT_DIR / "verify" / "yield_crosscheck.csv"  # step 5: every FRED vs H.15 difference
 DASHBOARD_HTML = OUTPUT_DIR / "fomc_dashboard.html"
 WEB_DIR = Path(__file__).parent / "web"                  # the static web page (committed); `fedspeak export` copies it
 SITE_DIR = OUTPUT_DIR / "site"                     # web page plus data.js: open index.html, no server needed
